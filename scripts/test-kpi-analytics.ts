@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { KpiEntry, KpiEntryStatus, KpiMember } from '../src/lib/kpi';
-import { kpiMonths, kpiOfficialScore, kpiMonthlyTrend, kpiTeamSummary, kpiPersonSummary, summarizeKpiRecords } from '../src/lib/kpiAnalytics';
+import { kpiMonths, kpiPeriodLabel, kpiOfficialScore, kpiMonthlyTrend, kpiTeamSummary, kpiPersonSummary, summarizeKpiRecords } from '../src/lib/kpiAnalytics';
 
 const scores={ethics:10,skills:15,innovation:5,quantity:20,quality:30,timeliness:20};
 function entry(uid:string,team:string,status:KpiEntryStatus,total:number|null):KpiEntry{
@@ -47,3 +47,10 @@ assert.equal(kpiMonthlyTrend(data,['2026-08','2026-09','2026-10'])[0].average,nu
 assert.equal(summarizeKpiRecords([]).average,null,'Empty scope is not a zero score.');
 assert.equal(summarizeKpiRecords([]).approvedRate,null,'An empty denominator is not a 0 percent approval rate.');
 console.info('EduKPI monthly, quarterly, yearly, team and individual aggregation: 20+ assertions passed.');
+
+assert.deepEqual(kpiMonths(2026,'semester1','2026-10',4),['2026-09','2026-10','2026-11','2026-12','2027-01']);
+assert.deepEqual(kpiMonths(2026,'semester2','2026-10',4),['2027-02','2027-03','2027-04','2027-05']);
+assert.deepEqual(kpiMonths(2026,'schoolYear','2026-10',4),['2026-09','2026-10','2026-11','2026-12','2027-01','2027-02','2027-03','2027-04','2027-05']);
+assert.equal(kpiPeriodLabel('schoolYear',2026,'2026-10',4),'Năm học 2026–2027');
+assert.equal(kpiPeriodLabel('semester2',2026,'2026-10',4),'Học kỳ II 2026–2027');
+console.info('Academic period cross-calendar assertions passed.');
