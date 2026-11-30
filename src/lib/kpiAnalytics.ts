@@ -1,6 +1,6 @@
 import type { KpiEntry, KpiEntryStatus, KpiMember } from './kpi';
 
-export type KpiPeriodScope = 'month' | 'quarter' | 'year';
+export type KpiPeriodScope = 'month' | 'quarter' | 'year' | 'semester1' | 'semester2' | 'schoolYear';
 export type KpiRecord = { month: string; entry: KpiEntry };
 export type KpiSummary = {
   submitted: number;
@@ -15,6 +15,13 @@ export type KpiSummary = {
 
 export function kpiMonths(year: number, scope: KpiPeriodScope, month: string, quarter: number): string[] {
   if (scope === 'month') return /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? [month] : [];
+  if (scope === 'semester1' || scope === 'semester2' || scope === 'schoolYear') {
+    // Proposed default: HK I Sep-Jan; HK II Feb-May. year is the school year's starting year.
+    const first = [9,10,11,12,13];
+    const second = [14,15,16,17];
+    const selected = scope === 'semester1' ? first : scope === 'semester2' ? second : [...first,...second];
+    return selected.map(m => String(year + Math.floor((m-1)/12)) + '-' + String((m-1)%12+1).padStart(2,'0'));
+  }
   const start = scope === 'quarter' ? (Math.max(1, Math.min(4, Math.floor(quarter))) - 1) * 3 + 1 : 1;
   const end = scope === 'quarter' ? start + 2 : 12;
   return Array.from({ length: end - start + 1 }, (_, i) =>
@@ -83,5 +90,6 @@ export const KpiStatusLabel: Record<KpiEntryStatus,string> = {
 export function kpiPeriodLabel(scope:KpiPeriodScope,year:number,month:string,quarter:number):string {
   if(scope==='month') return 'Tháng '+Number(month.slice(-2))+'/'+month.slice(0,4);
   if(scope==='quarter') return 'Quý '+quarter+'/'+year;
+  if(scope==='semester1'||scope==='semester2'||scope==='schoolYear') return (scope==='semester1'?'Học kỳ I':scope==='semester2'?'Học kỳ II':'Năm học')+' '+year+'–'+(year+1);
   return 'Năm '+year;
 }
