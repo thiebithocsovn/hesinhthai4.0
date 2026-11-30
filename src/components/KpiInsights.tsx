@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, BarChart3, CheckCircle2, Download, FileText, Search, ShieldCheck, Users, X } from 'lucide-react';
 import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore';
 import { db } from '../firebase';
-import { kpiCsvSafe, type KpiEntry, type KpiMember } from '../lib/kpi';
+import { kpiCsvSafe, type KpiEntry, type KpiMember, type KpiCriterion } from '../lib/kpi';
 import {
   KpiStatusLabel, kpiMonths, kpiOfficialScore, kpiPeriodLabel, kpiPersonSummary,
   kpiTeamSummary, kpiMonthlyTrend, summarizeKpiRecords, type KpiPeriodScope, type KpiRecord,
@@ -26,6 +26,10 @@ export default function KpiInsights({schoolCode,schoolName,uid,month,isOwner,isR
   const [search,setSearch]=useState('');
   const [personId,setPersonId]=useState('');
   const [records,setRecords]=useState<KpiRecord[]>([]);
+  const [periodCriteria,setPeriodCriteria]=useState<Record<string,KpiCriterion[]>>({});
+  const [printError,setPrintError]=useState('');
+  const [loadedKey,setLoadedKey]=useState('');
+  const loadKey=JSON.stringify([schoolCode,uid,isOwner,isReviewer,memberTeam,year,academic,refreshKey]);
   const [opened,setOpened]=useState<string[]>([]);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
@@ -37,7 +41,7 @@ export default function KpiInsights({schoolCode,schoolName,uid,month,isOwner,isR
   useEffect(()=>{
     let mounted=true;
     async function load(){
-      setLoading(true);setError('');
+      setLoading(true);setError('');setPrintError('');
       try{
         const periods=await getDocs(collection(db,'kpiSchools',schoolCode,'periods'));
         const available=periods.docs.map(d=>d.id).filter(s=>(s.startsWith(String(year)+'-')||(academic&&s.startsWith(String(year+1)+'-')))&&/^\d{4}-(0[1-9]|1[0-2])$/.test(s)).sort();
@@ -50,9 +54,9 @@ export default function KpiInsights({schoolCode,schoolName,uid,month,isOwner,isR
           const found=await getDocs(isOwner?list:query(list,where('team','==',memberTeam)));
           return found.docs.map(d=>({month:current,entry:d.data() as KpiEntry}));
         }));
-        if(mounted){setRecords(batches.flat());setOpened(available);}
+        if(mounted){setRecords(batches.flat());setOpened(available);setPeriodCriteria(Object.fromEntries(periods.docs.filter(d=>available.includes(d.id)).map(d=>[d.id,Array.isArray(d.data().criteria)?d.data().criteria:[]])));setLoadedKey(loadKey);}
       }catch(err){
-        if(mounted){setRecords([]);setOpened([]);setError(err instanceof Error?err.message:'Không tải được dữ liệu KPI.');}
+        if(mounted){setRecords([]);setOpened([]);setPeriodCriteria({});setLoadedKey('');setError(err instanceof Error?err.message:'Không tải được dữ liệu KPI.');}
       }finally{if(mounted)setLoading(false);}
     }
     void load();
@@ -71,29 +75,43 @@ export default function KpiInsights({schoolCode,schoolName,uid,month,isOwner,isR
   const trend=useMemo(()=>kpiMonthlyTrend(records.filter(x=>team==='all'||x.entry.team===team),yearlyMonths),[records,team,yearlyMonths]);
   const person=people.find(p=>p.uid===personId);
 
-  function printPdf(){
-    if(loading||error||exporting)return;
+  const ready=!loading&&!error&&loadedKey===loadKey;
+  function printPdf(mode:'summary'|'dossier'|'personal'='summary'){
+    if(!ready||exporting)return;
+    setPrintError('');
     const popup=window.open('','_blank');
-    if(!popup){setError('Trình duyệt chặn cửa sổ in. Hãy cho phép cửa sổ bật lên.');return;}
+    if(!popup){setPrintError('Trình duyệt chặn cửa sổ in. Hãy cho phép cửa sổ bật lên rồi thử lại.');return;}
     popup.opener=null;
     const esc=(v:unknown)=>String(v??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]||ch));
-    const people=kpiPersonSummary(scopedRecords,scopedMembers);
+    const printRecords=mode==='personal'?records.filter(r=>months.includes(r.month)&&r.entry.uid===uid):scopedRecords;
+    const printMembers=mode==='personal'?allowedMembers.filter(p=>p.uid===uid):scopedMembers;
+    const people=kpiPersonSummary(printRecords,printMembers);
     const label=kpiPeriodLabel(scope,year,month,quarter);
-    const reportScope=isOwner?(team==='all'?'Toàn trường':team):isReviewer?memberTeam:'Cá nhân';
+    const reportScope=mode==='personal'?'Cá nhân':isOwner?(team==='all'?'Toàn trường':team):isReviewer?memberTeam:'Cá nhân';
     const table=(headers:string[],rows:unknown[][])=>'<table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(cell=>'<td>'+esc(cell)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
     const totals=people.map((p,i)=>[i+1,p.name,p.team,p.submitted,p.approved,p.pending,score(p.average)]);
     const details=people.flatMap(p=>months.map(m=>{
-      const e=scopedRecords.find(r=>r.month===m&&r.entry.uid===p.uid)?.entry;
+      const e=printRecords.find(r=>r.month===m&&r.entry.uid===p.uid)?.entry;
       return [m,p.name,e?.team||p.team,e?KpiStatusLabel[e.status]:'Chưa có phiếu',e?.selfTotal??'—',e?.status==='reviewed'||e?.status==='approved'?e.reviewTotal??'—':'—',e?score(kpiOfficialScore(e)):'—'];
     }));
-    const title='BÁO CÁO KPI '+(isOwner?'CẤP TRƯỜNG':isReviewer?'CẤP TỔ':'CÁ NHÂN');
-    popup.document.write('<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>'+esc(title+' - '+label)+'</title><style>@page{size:A4 landscape;margin:12mm}body{font:13px Arial,sans-serif;color:#111;margin:24px}h1{text-align:center;font-size:20px}h2{font-size:15px;margin-top:24px}table{width:100%;border-collapse:collapse;margin:10px 0}td,th{border:1px solid #666;padding:6px;text-align:left;overflow-wrap:anywhere}thead{display:table-header-group}tr{break-inside:avoid}th{background:#eee}.sign{display:flex;justify-content:space-around;margin-top:28px;text-align:center}.notice{border:1px solid #888;padding:8px}@media print{button{display:none}body{margin:0}}</style></head><body><button id="printKpi">In / Lưu PDF</button><h1>'+esc(title)+'</h1><p>Đơn vị: '+esc(schoolName)+' · Phạm vi: '+esc(reportScope)+'</p><p>Kỳ báo cáo: '+esc(label)+'</p><p class="notice">Bản xuất chưa ký số. Chỉ kết quả được trường phê duyệt được tính vào điểm trung bình chính thức; điểm tổ duyệt được thể hiện riêng. Tháng chưa có phiếu không tính bằng 0.</p><h2>I. Tổng hợp nhân sự</h2>'+table(['STT','Họ và tên','Tổ','Đã gửi','Đã phê duyệt','Chờ duyệt','TB chính thức'],totals)+(isOwner?'<h2>II. Tổng hợp theo tổ</h2>'+table(['Tổ','Nhân sự','Đã gửi','Đã phê duyệt','Chờ duyệt','TB chính thức'],teams.map(t=>[t.team,t.people,t.submitted,t.approved,t.pending,score(t.average)])):'')+'<h2>Chi tiết theo tháng và thành viên</h2>'+table(['Tháng','Họ tên','Tổ','Trạng thái','Tự chấm','Tổ duyệt','Điểm chính thức'],details)+'<div class="sign"><div>Người lập biểu<br><br><br>(Chưa ký)</div><div>'+esc(isOwner?'Hiệu trưởng':isReviewer?'Tổ trưởng':'Người tự đánh giá')+'<br><br><br>(Chưa ký số)</div></div></body></html>');
+    const signHint='<p class="notice">Hồ sơ chưa ký số: lưu PDF, ký bằng phần mềm chữ ký số được đơn vị cấp (ví dụ VGCA), sau đó kiểm tra chữ ký trong trình đọc PDF. Không chỉnh sửa hoặc gộp lại tài liệu đã ký; bản này không xác minh chữ ký.</p>';
+    const forms=mode==='summary'?'':people.map(p=>months.map(m=>{
+      const e=printRecords.find(r=>r.month===m&&r.entry.uid===p.uid)?.entry;
+      const criteria=periodCriteria[m]||[];
+      const reviewed=e?.status==='reviewed'||e?.status==='approved';
+      return '<section class="formPage"><h1>PHIẾU ĐÁNH GIÁ KPI CÁ NHÂN</h1><p>Đơn vị: '+esc(schoolName)+'</p><p>Họ và tên: '+esc(e?.name||p.name)+' · Tổ: '+esc(e?.team||p.team)+' · Tháng: '+esc(m)+'</p><p>Trạng thái: '+esc(e?KpiStatusLabel[e.status]:'Chưa có phiếu')+'</p>'+
+      (e?(criteria.length?table(['STT','Tiêu chí','Tối đa','Cá nhân tự chấm','Tổ duyệt'],criteria.map((k,i)=>[i+1,k.label,k.max,e.selfScores?.[k.key]??'—',reviewed?e.reviewScores?.[k.key]??'—':'—'])):'<p>Không có bộ tiêu chí của kỳ này.</p>')+
+      '<p>Tổng tự chấm: '+esc(e.selfTotal)+' · Tổ duyệt: '+esc(reviewed?e.reviewTotal??'—':'—')+' · Điểm chính thức: '+esc(score(kpiOfficialScore(e)))+'</p><p>Nhận xét: '+esc(e.note||'—')+'</p>':'<p>Chưa có dữ liệu tự đánh giá. Không tính 0 điểm.</p>')+
+      '<div class="sign"><div>Cá nhân tự đánh giá<br><br>(Chưa ký số)</div><div>Tổ trưởng chuyên môn<br><br>(Chưa ký số)</div></div></section>';
+    }).join('')).join('');
+    const title=mode==='personal'?'HỒ SƠ KPI CÁ NHÂN':'BÁO CÁO KPI '+(isOwner?'CẤP TRƯỜNG':isReviewer?'CẤP TỔ':'CÁ NHÂN');
+    popup.document.write('<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>'+esc(title+' - '+label)+'</title><style>@page{size:A4 landscape;margin:12mm}body{font:13px Arial,sans-serif;color:#111;margin:24px}h1{text-align:center;font-size:20px}h2{font-size:15px;margin-top:24px}table{width:100%;border-collapse:collapse;margin:10px 0}td,th{border:1px solid #666;padding:6px;text-align:left;overflow-wrap:anywhere}thead{display:table-header-group}tr{break-inside:avoid}th{background:#eee}.formPage{break-before:page;page-break-before:always}.sign{display:flex;justify-content:space-around;margin-top:28px;text-align:center}.notice{border:1px solid #888;padding:8px}@media print{button{display:none}body{margin:0}}</style></head><body><button id="printKpi">In / Lưu PDF</button><h1>'+esc(title)+'</h1><p>Đơn vị: '+esc(schoolName)+' · Phạm vi: '+esc(reportScope)+'</p><p>Kỳ báo cáo: '+esc(label)+'</p><p class="notice">Bản xuất chưa ký số. Chỉ kết quả được trường phê duyệt được tính vào điểm trung bình chính thức; điểm tổ duyệt được thể hiện riêng. Tháng chưa có phiếu không tính bằng 0.</p><h2>I. Tổng hợp nhân sự</h2>'+table(['STT','Họ và tên','Tổ','Đã gửi','Đã phê duyệt','Chờ duyệt','TB chính thức'],totals)+(isOwner&&mode!=='personal'?'<h2>II. Tổng hợp theo tổ</h2>'+table(['Tổ','Nhân sự','Đã gửi','Đã phê duyệt','Chờ duyệt','TB chính thức'],teams.map(t=>[t.team,t.people,t.submitted,t.approved,t.pending,score(t.average)])):'')+'<h2>Chi tiết theo tháng và thành viên</h2>'+table(['Tháng','Họ tên','Tổ','Trạng thái','Tự chấm','Tổ duyệt','Điểm chính thức'],details)+'<div class="sign"><div>Người lập biểu<br><br><br>(Chưa ký)</div><div>'+esc(mode==='personal'?'Người tự đánh giá':isOwner?'Hiệu trưởng':isReviewer?'Tổ trưởng':'Người tự đánh giá')+'<br><br><br>(Chưa ký số)</div></div>'+signHint+forms+'</body></html>');
     popup.document.close();
     popup.document.getElementById('printKpi')?.addEventListener('click',()=>popup.print());
   }
 
   async function exportReport(){
-    if(loading||error||exporting)return;
+    if(!ready||exporting)return;
     setExporting(true);
     try{
       const XLSX=await import('xlsx');
@@ -138,7 +156,7 @@ export default function KpiInsights({schoolCode,schoolName,uid,month,isOwner,isR
           <h2 className="mt-1 text-xl font-extrabold text-slate-900 sm:text-2xl">Tổng hợp KPI đa cấp</h2>
           <p className="mt-1 text-sm text-slate-500">Trường học → Tổ chuyên môn → Giáo viên · Dữ liệu trực tiếp từ hệ thống</p>
         </div>
-        <div className="flex flex-wrap gap-2"><button type="button" onClick={printPdf} disabled={loading||exporting||!!error} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"><FileText size={17}/>In / Lưu PDF</button><button type="button" onClick={()=>void exportReport()} disabled={loading||exporting||!!error}
+        <div className="flex flex-wrap gap-2"><button type="button" onClick={()=>printPdf('summary')} disabled={!ready||exporting} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"><FileText size={17}/>In / Lưu PDF</button><button type="button" onClick={()=>printPdf(isReviewer?'dossier':'personal')} disabled={!ready||exporting} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"><FileText size={17}/>{isReviewer?'PDF toàn bộ phiếu':'PDF phiếu cá nhân'}</button>{isReviewer&&<button type="button" onClick={()=>printPdf('personal')} disabled={!ready||exporting} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"><FileText size={17}/>PDF của tôi</button>}<button type="button" onClick={()=>void exportReport()} disabled={!ready||exporting}
           className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50">
           <Download size={17}/>{exporting?'Đang xuất...':'Xuất Excel'}
         </button></div>
@@ -171,6 +189,7 @@ export default function KpiInsights({schoolCode,schoolName,uid,month,isOwner,isR
         </label>}
       </div>
       {loading&&<p role="status" className="mt-3 text-sm text-indigo-700">Đang tổng hợp dữ liệu theo quyền truy cập...</p>}
+      {printError&&<p role="alert" className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">{printError}</p>}
       {error&&<p role="alert" className="mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">Không thể tải báo cáo: {error}</p>}
       {!loading&&!error&&<p className="mt-3 text-xs text-slate-500">{kpiPeriodLabel(scope,year,month,quarter)} · {academic?'Mặc định HK I tháng 9–1, HK II tháng 2–5 · ':''}{opened.filter(m=>months.includes(m)).length} tháng đã mở · Chỉ kết quả được trường phê duyệt mới tính vào điểm bình quân.</p>}
     </section>
