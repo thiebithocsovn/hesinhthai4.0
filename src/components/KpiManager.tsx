@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Building2, CheckCircle2, ClipboardCheck, Copy, Download, LayoutDashboard, LockKeyhole, Plus, Save, ShieldCheck, Settings2, Users, BarChart3, ArrowRight, Search, ChevronDown, UserRound, LogIn, GraduationCap, BriefcaseBusiness } from 'lucide-react';
 import KpiInsights from './KpiInsights';
+import KpiScoreTable from './KpiScoreTable';
 import KpiLoginFrame from './KpiLoginFrame';
 import { collection, doc, getDoc, onSnapshot, query, where, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
@@ -415,7 +416,7 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
           <p className="hidden border-t border-slate-100 px-3 pb-2 pt-4 mt-3 text-xs leading-5 text-slate-500 lg:block"><ShieldCheck size={14} className="mr-1 inline text-indigo-700"/> Dữ liệu hiển thị theo quyền của tài khoản.</p>
         </aside>
         <div className="min-w-0">
-        <section className={box+' mb-4'}>
+        <section className="mb-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div><p className="text-xs font-semibold uppercase tracking-widest text-indigo-600">{actions.find(a=>a.key===view)?.name||'Tổng quan'}</p>
               <h2 className="mt-1 text-xl font-bold">Kỳ đánh giá · Tháng {Number(month.slice(-2))}/{month.slice(0,4)}</h2>
@@ -473,33 +474,26 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
           </div>}
         </section>}
 
-        {view==='score' && !period && <div className={box+' mb-4'}>Nhà trường chưa mở kỳ đánh giá tháng này. Bạn có thể xem báo cáo ở tab Tổng quan.</div>}
-        {view==='score' && period && <section className={box+' mb-4'}>
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-            <div><h3 className="text-lg font-bold">Phiếu tự chấm KPI tháng {month}</h3><p className="text-sm text-slate-500">Chỉ cần nhập điểm vào 6 ô và gửi, không bắt buộc tải minh chứng.</p></div>
-            {myEntry && <span className="rounded-full bg-indigo-50 px-3 py-1 text-sm font-semibold text-indigo-700">{STATUS[myEntry.status]}</span>}
+        {view==='score' && <section className="mb-4 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div><p className="text-xs font-bold uppercase tracking-wide text-indigo-700">Phiếu đánh giá cá nhân</p><h3 className="mt-1 text-lg font-bold text-slate-900 sm:text-xl">PHIẾU CHẤM KPI THÁNG {Number(month.slice(-2))}/{month.slice(0,4)}</h3></div>
+            <span className="rounded-md bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-800">{myEntry?STATUS[myEntry.status]:period?.status==='open'?'Chưa nộp':period?'Kỳ đã khóa':'Chưa mở kỳ'}</span>
           </div>
-          <div className="grid gap-3 md:grid-cols-2">
-            {criteria.map((item,index)=><label key={item.key} className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
-              <div className="min-w-0 flex-1"><span className="text-xs font-semibold text-slate-500">{item.group==='general'?'Tiêu chí chung':'Kết quả nhiệm vụ'} · {index+1}</span><p className="font-medium">{item.label}</p><span className="text-xs text-slate-500">Tối đa {item.max} điểm</span></div>
-              <input type="number" step="0.5" min={0} max={item.max} disabled={!canEnter} aria-label={'Điểm '+item.label}
-                className="w-20 rounded-xl border border-slate-300 bg-white p-2 text-center text-lg font-bold disabled:bg-slate-100"
-                value={scores[item.key]} onChange={e=>setScores(old=>({...old,[item.key]:e.target.value}))}/>
-            </label>)}
-          </div>
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl bg-indigo-50 p-4">
-            <div><p className="text-xs font-semibold text-indigo-700">Tổng điểm tự chấm</p>
-              <p className="text-3xl font-black text-indigo-900">{'error' in preview?'—':preview.total}<span className="text-base font-normal"> / 100</span></p>
-              {'error' in preview?<p className="text-xs text-rose-600">{preview.error}</p>:<p className="text-xs text-slate-600">{provisionalKpiRating(preview.total)} · Chỉ mang tính tham khảo</p>}
+          <div className="mb-3 grid grid-cols-1 gap-1 text-sm sm:grid-cols-2 sm:gap-2"><p><span className="text-slate-500">Họ và tên: </span><strong>{identity}</strong></p><p><span className="text-slate-500">Tổ / bộ phận: </span><strong>{member?.team||'Ban giám hiệu'}</strong></p><p><span className="text-slate-500">Chức vụ: </span>{roleLabel}</p><p><span className="text-slate-500">Đơn vị: </span>{school.name}</p></div>
+          {!period&&<p className="mb-3 rounded-lg bg-amber-50 p-2.5 text-xs text-amber-800">Đây là bộ tiêu chí hiện hành để tham khảo. Nhà trường chưa mở kỳ tháng này; chưa thể nhập điểm.</p>}
+          <KpiScoreTable criteria={criteria} selfScores={period?scores:emptyKpiInputs()} reviewScores={period?myEntry?.reviewScores:null} edit={canEnter?'self':'none'} onChange={(key,value)=>setScores(old=>({...old,[key]:value}))}/>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+              <div><p className="text-xs font-semibold text-slate-500">Tổng tự chấm</p><p className="text-xl font-bold tabular-nums text-indigo-900">{period&&!('error' in preview)?preview.total:'—'}<span className="text-sm font-normal"> / 100</span></p></div>
+              <div><p className="text-xs font-semibold text-slate-500">Điểm tổ duyệt</p><p className="text-xl font-bold tabular-nums">{myEntry?.reviewTotal??'—'}<span className="text-sm font-normal"> / 100</span></p></div>
+              <div><p className="text-xs font-semibold text-slate-500">Điểm chính thức</p><p className="text-xl font-bold tabular-nums text-emerald-700">{myEntry?.status==='approved'?myEntry.reviewTotal??'—':'—'}<span className="text-sm font-normal"> / 100</span></p></div>
             </div>
-            {canEnter && <div className="flex flex-wrap gap-2">
-              <button className={secondary} disabled={busy || 'error' in preview} onClick={()=>void submitScores('draft')}><Save size={16}/> Lưu nháp</button>
-              <button className={primary} disabled={busy || 'error' in preview} onClick={()=>void submitScores('submitted')}><CheckCircle2 size={16}/> Gửi tổ chuyên môn</button>
-            </div>}
+            {canEnter&&<div className="flex flex-wrap gap-2"><button className={secondary+' text-sm'} disabled={busy||'error' in preview} onClick={()=>void submitScores('draft')}><Save size={16}/> Lưu nháp</button><button className={primary+' text-sm'} disabled={busy||'error' in preview} onClick={()=>void submitScores('submitted')}><CheckCircle2 size={16}/> Gửi tổ chuyên môn</button></div>}
           </div>
-          {myEntry?.note && <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm"><strong>Nhận xét của tổ:</strong> {myEntry.note}</p>}
-          {myEntry?.reviewTotal!==null && myEntry?.reviewTotal!==undefined && <p className="mt-3 text-sm">Điểm tổ chuyên môn: <strong>{myEntry.reviewTotal}/100</strong></p>}
-          <p className="mt-4 text-xs text-slate-500">Điểm dự kiến không tự động trở thành kết quả xếp loại viên chức chính thức. Quyết định cuối cùng thuộc người có thẩm quyền.</p>
+          {canEnter&&'error' in preview&&<p className="mt-2 text-xs text-rose-700">{preview.error}</p>}
+          {period&&!('error' in preview)&&<p className="mt-2 text-xs text-slate-600">{provisionalKpiRating(preview.total)} · Chỉ mang tính tham khảo.</p>}
+          {myEntry?.note&&<p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm"><strong>Nhận xét của tổ:</strong> {myEntry.note}</p>}
+          <p className="mt-2 text-xs text-slate-500">Điểm chính thức chỉ hiển thị sau khi nhà trường phê duyệt. Dấu — nghĩa là chưa có điểm, không phải 0.</p>
         </section>}
 
         {view==='review' && isReviewer && !period && <div className={box}>Nhà trường chưa mở kỳ đánh giá tháng này.</div>}
@@ -526,10 +520,10 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
               </td></tr>)}</tbody>
           </table>{!entries.length&&<p className="p-4 text-sm text-slate-500">Chưa có phiếu KPI nào trong tháng này.</p>}</div>
         </section>}
-        {reviewTarget && period && <div className="fixed inset-0 z-[100] overflow-y-auto bg-[#101d36]/65 p-4 backdrop-blur-sm"><div className="mx-auto my-6 max-w-xl rounded-3xl bg-white p-6 shadow-2xl" role="dialog" aria-modal="true" aria-label="Tổ chấm KPI">
+        {isReviewer && reviewTarget && period && <div className="fixed inset-0 z-[100] overflow-y-auto bg-[#101d36]/65 p-4 backdrop-blur-sm"><div className="mx-auto my-6 max-w-4xl rounded-2xl bg-white p-3 sm:p-5 shadow-2xl" role="dialog" aria-modal="true" aria-label="Tổ chấm KPI">
           <div className="flex justify-between gap-3"><h3 className="text-xl font-bold">Tổ chấm: {reviewTarget.name}</h3><button className={secondary} onClick={()=>setReviewTarget(null)}>Đóng</button></div>
           <p className="my-3 text-sm text-slate-500">Điểm tự chấm: {reviewTarget.selfTotal}. Người duyệt có thể điều chỉnh nhưng phải ghi lý do khi trả lại.</p>
-          <div className="grid gap-2">{period.criteria.map(item=><label className="flex items-center gap-2" key={item.key}><span className="flex-1 text-sm">{item.label} (/{item.max})</span><input type="number" min="0" max={item.max} step="0.5" className={inputClass+' max-w-24'} value={reviewScores[item.key]} onChange={e=>setReviewScores(old=>({...old,[item.key]:e.target.value}))}/></label>)}</div>
+          <KpiScoreTable criteria={period.criteria} selfScores={reviewTarget.selfScores} reviewScores={reviewScores} edit="review" onChange={(key,value)=>setReviewScores(old=>({...old,[key]:value}))}/>
           <label className="mt-4 block text-sm font-medium">Nhận xét / yêu cầu làm rõ<textarea className={inputClass+' mt-2'} rows={3} value={reviewNote} onChange={e=>setReviewNote(e.target.value)} maxLength={1500}/></label>
           <div className="mt-4 flex flex-wrap justify-end gap-2"><button className={secondary} disabled={busy || !reviewNote.trim() || reviewTarget.status!=='submitted'} onClick={()=>void review('returned')}>Trả lại bổ sung</button><button className={primary} disabled={busy} onClick={()=>void review('reviewed')}><ShieldCheck size={17}/> Xác nhận điểm tổ</button></div>
         </div></div>}
