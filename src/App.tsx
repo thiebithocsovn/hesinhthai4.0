@@ -396,7 +396,7 @@ export default function App() {
   };
   const renderCurrentView = () => {
   if (currentView === 'kpi-manager' && currentUser && auth.currentUser) {
-    return <KpiManager key={auth.currentUser.uid} currentUser={currentUser} initialSchoolCode={kpiLoginCode} onBack={() => {setKpiLoginCode('');setCurrentView('landing');}} />;
+    return <KpiManager key={auth.currentUser.uid} currentUser={currentUser} teacherDirectory={currentUser==='admin'?teachers:[]} initialSchoolCode={kpiLoginCode} onBack={() => {setKpiLoginCode('');setCurrentView('landing');}} />;
   }
 
   if (currentView === 'kpi-manager') {
