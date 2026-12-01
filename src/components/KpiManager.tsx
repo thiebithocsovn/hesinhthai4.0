@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Building2, CheckCircle2, ClipboardCheck, Copy, Download, LayoutDashboard, LockKeyhole, Plus, Save, ShieldCheck, Settings2, Users, BarChart3, ArrowRight, Search, ChevronDown, UserRound, LogIn, GraduationCap, BriefcaseBusiness } from 'lucide-react';
 import KpiInsights from './KpiInsights';
+import KpiLoginFrame from './KpiLoginFrame';
 import { collection, doc, getDoc, onSnapshot, query, where, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import type { Teacher } from '../types';
@@ -11,7 +12,7 @@ import {
   type KpiRole, type KpiSchool, type KpiKey,
 } from '../lib/kpi';
 
-type Props = { currentUser: Teacher | 'admin'; onBack: () => void };
+type Props = { currentUser: Teacher | 'admin'; onBack: () => void; initialSchoolCode?:string };
 type LoginRole = 'teacher' | 'staff' | 'reviewer' | 'principal';
 const LOGIN_ROLES = [
   {id:'teacher' as const,label:'Giáo viên',description:'Phiếu đánh giá và báo cáo của riêng tôi',icon:GraduationCap},
@@ -43,7 +44,7 @@ function currentMonth():string {
   return String(date.getFullYear())+'-'+String(date.getMonth()+1).padStart(2,'0');
 }
 
-export default function KpiManager({ currentUser, onBack }:Props) {
+export default function KpiManager({ currentUser, onBack, initialSchoolCode }:Props) {
   const uid=auth.currentUser?.uid || '';
   const userName=currentUser === 'admin' ? (auth.currentUser?.displayName || 'Quản trị hệ thống') : currentUser.name;
   const [lookupCode,setLookupCode]=useState('');
@@ -108,12 +109,12 @@ export default function KpiManager({ currentUser, onBack }:Props) {
 
   useEffect(()=>{
     if(!uid) return;
-    let code:string|null=null;
-    try{code=localStorage.getItem('edukpi.school.'+uid)||sessionStorage.getItem('edukpi.school.'+uid);}catch{code=sessionStorage.getItem('edukpi.school.'+uid);}
+    let code:string|null=initialSchoolCode?.trim()||null;
+    if(!code){try{code=localStorage.getItem('edukpi.school.'+uid)||sessionStorage.getItem('edukpi.school.'+uid);}catch{code=sessionStorage.getItem('edukpi.school.'+uid);}}
     if(code && /^[A-Za-z0-9_-]{4,128}$/.test(code)) {
       setConnecting(true);setMemberResolved(false);setSchoolCode(code);setLookupCode(code);
     }
-  },[uid]);
+  },[uid,initialSchoolCode]);
 
   useEffect(()=>{
     setSchool(null);setMember(null);setMembers([]);setPeriod(null);setMemberResolved(false);setRoleSession(null);setRoleChoice(null);setRoleError('');setReviewTarget(null);
@@ -352,27 +353,26 @@ export default function KpiManager({ currentUser, onBack }:Props) {
       {error && <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p>}
       {!uid && <div className={box}>Đăng nhập bằng tài khoản Edu AI để sử dụng EduKPI. Giáo viên, tổ trưởng và hiệu trưởng dùng cùng một tài khoản hệ thống theo quyền được cấp.<button type="button" className={primary+' mt-4'} onClick={onBack}><LogIn size={16}/> Quay lại cổng Edu AI</button></div>}
       {uid&&connecting&&<section className={box+' mx-auto max-w-xl'} role="status"><h2 className="text-lg font-semibold">Đang kết nối nhà trường</h2><p className="mt-2 text-sm text-slate-500">Đang kiểm tra tài khoản và quyền truy cập...</p><button type="button" className={secondary+' mt-4'} onClick={leaveSchool}>Đổi mã trường</button></section>}
-      {uid&&!school&&!connecting&&<section className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-9">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-700"><Building2 size={28}/></div>
-        <h2 className="mt-4 text-center text-2xl font-bold">Vào không gian nhà trường</h2>
-        <p className="mt-2 text-center text-sm leading-6 text-slate-500">Bước 1/2 · Nhập mã trường để tiếp tục chọn vai trò giáo viên, nhân viên, tổ trưởng hoặc hiệu trưởng.</p>
+      {uid&&!school&&!connecting&&<KpiLoginFrame subtitle="Bước 1/2 · Thông tin đơn vị">
+        <h2 className="text-sm font-bold uppercase text-slate-900">Thông tin đơn vị</h2>
+        <p className="mt-2 text-sm leading-6 text-slate-500">Đã xác thực tài khoản Edu AI: <strong>{identity}</strong>. Nhập mã trường để tiếp tục.</p>
         <form className="mt-6" onSubmit={e=>{e.preventDefault();connect();}}>
           <label className="text-sm font-semibold" htmlFor="kpi-school-code">Mã trường</label>
           <input id="kpi-school-code" className={inputClass+' mt-2'} value={lookupCode} onChange={e=>setLookupCode(e.target.value)} placeholder="Nhập đúng mã do nhà trường cấp" autoComplete="off" spellCheck={false}/>
-          <button type="submit" className={primary+' mt-3 w-full'}>Tiếp tục <ArrowRight size={17}/></button>
+          <button type="submit" className="mt-3 flex w-full items-center justify-center gap-2 rounded-md bg-[#a02555] px-4 py-3 text-sm font-semibold text-white hover:bg-[#832046]">Tiếp tục <ArrowRight size={17}/></button>
         </form>
         <div className="mt-5 border-t border-slate-100 pt-4">
           <button type="button" aria-expanded={showCreate} className="flex w-full items-center justify-between text-sm font-semibold text-slate-600" onClick={()=>setShowCreate(v=>!v)}>Thiết lập trường mới <ChevronDown size={16}/></button>
           {showCreate&&<div className="mt-4"><p className="mb-3 text-sm text-slate-500">Chỉ khởi tạo khi đơn vị chưa có không gian EduKPI. Không tạo lại trường đã tồn tại.</p><label htmlFor="kpi-school-name" className="text-sm font-medium">Tên trường</label><input id="kpi-school-name" className={inputClass+' mt-1'} value={schoolName} onChange={e=>setSchoolName(e.target.value)} placeholder="Tên đầy đủ của đơn vị"/><label htmlFor="kpi-new-school-code" className="mt-4 block text-sm font-medium">Mã trường</label><input id="kpi-new-school-code" className={inputClass+' mt-1 font-mono'} value={newSchoolCode} onChange={e=>setNewSchoolCode(e.target.value.toUpperCase())} maxLength={32} autoComplete="off" spellCheck={false} placeholder="Nhập mã trường do đơn vị đặt"/><p className="mt-1.5 text-xs leading-5 text-slate-500">Có thể dùng mã cơ sở giáo dục của Bộ GD&ĐT nếu đã xác minh đúng. Mã tự đặt không được hệ thống xác thực là mã MOET. Mã này dùng chung để vào trường, không thay thế phân quyền.</p><button type="button" disabled={busy||!schoolName.trim()||!/^[A-Z0-9_-]{4,32}$/.test(newSchoolCode.trim())} className={secondary+' mt-3 w-full'} onClick={()=>void createSchool()}><Plus size={16}/> Khởi tạo không gian trường</button></div>}
         </div>
-      </section>}
+      </KpiLoginFrame>}
       {uid && school && !connecting && memberResolved && !isMember && <section className={box}>
         <h2 className="text-xl font-semibold">Tài khoản chưa có quyền vào trường</h2>
         <p className="mt-2 text-slate-600">Nhà trường cần cấp quyền cho tài khoản Edu AI của bạn tại {school.name}.</p>
         <button type="button" onClick={leaveSchool} className={secondary+' mt-4'}>Nhập mã khác</button>
       </section>}
-      {uid&&school&&isMember&&!connecting&&!workspaceReady&&<section className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-        <p className="text-center text-xs font-bold uppercase tracking-widest text-indigo-600">Bước 2/2 · Vai trò đăng nhập</p>
+      {uid&&school&&isMember&&!connecting&&!workspaceReady&&<KpiLoginFrame subtitle="Bước 2/2 · Chọn vai trò đăng nhập">
+        <p className="text-xs font-bold uppercase tracking-widest text-[#007ca6]">Vai trò đăng nhập</p>
         <h2 className="mt-2 text-center text-2xl font-bold">Chọn vai trò làm việc</h2>
         <p className="mt-2 text-center text-sm font-semibold text-slate-700">{school.name}</p>
         <p className="mt-2 text-center text-sm text-slate-500">Đăng nhập với tài khoản {identity}. Hệ thống kiểm tra quyền đã cấp trước khi mở hồ sơ.</p>
@@ -383,10 +383,10 @@ export default function KpiManager({ currentUser, onBack }:Props) {
           </label>)}
         </fieldset>
         {roleError&&<p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{roleError}</p>}
-        <button type="button" disabled={!roleChoice} onClick={enterRole} className={primary+' mt-5 w-full'}><LogIn size={17}/> Đăng nhập EduKPI</button>
+        <button type="button" disabled={!roleChoice} onClick={enterRole} className="mt-5 flex w-full items-center justify-center gap-2 rounded-md bg-[#a02555] px-4 py-3 text-sm font-semibold text-white hover:bg-[#832046] disabled:opacity-50"><LogIn size={17}/> Đăng nhập EduKPI</button>
         <button type="button" onClick={leaveSchool} className={secondary+' mt-2 w-full'}><ArrowLeft size={16}/> Đổi mã trường</button>
         <p className="mt-4 text-center text-xs leading-5 text-slate-500">Giáo viên và nhân viên chỉ được xem hồ sơ cá nhân. Việc chọn chức vụ không tự cấp quyền quản trị.</p>
-      </section>}
+      </KpiLoginFrame>}
       {uid && school && workspaceReady && <div className="grid items-start gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
         <aside className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm lg:sticky lg:top-4">
           <div className="border-b border-slate-100 px-3 pb-4 pt-2">
