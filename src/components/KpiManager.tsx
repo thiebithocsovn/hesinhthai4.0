@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Building2, CheckCircle2, ClipboardCheck, Copy, Download, LayoutDashboard, LockKeyhole, Plus, Save, ShieldCheck, Settings2, Users, BarChart3, GraduationCap, ArrowRight, Search, ChevronDown, UserRound, CalendarDays, FileBarChart, LogIn } from 'lucide-react';
+import { ArrowLeft, Building2, CheckCircle2, ClipboardCheck, Copy, Download, LayoutDashboard, LockKeyhole, Plus, Save, ShieldCheck, Settings2, Users, BarChart3, ArrowRight, Search, ChevronDown, UserRound, LogIn } from 'lucide-react';
 import KpiInsights from './KpiInsights';
 import { collection, doc, getDoc, onSnapshot, query, where, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
@@ -47,6 +47,7 @@ export default function KpiManager({ currentUser, onBack }:Props) {
   const [schoolName,setSchoolName]=useState('');
   const [showCreate,setShowCreate]=useState(false);
   const [connecting,setConnecting]=useState(false);
+  const [connectAttempt,setConnectAttempt]=useState(0);
   const [memberResolved,setMemberResolved]=useState(false);
   const [month,setMonth]=useState(currentMonth);
   const [period,setPeriod]=useState<KpiPeriod|null>(null);
@@ -117,7 +118,7 @@ export default function KpiManager({ currentUser, onBack }:Props) {
       if(!cancelled){setMember(snapshot.exists()?snapshot.data() as KpiMember:null);setMemberResolved(true);}
     },err=>{if(!cancelled){setMemberResolved(true);if((err as {code?:string}).code!=='permission-denied')fail(err);}});
     return ()=>{cancelled=true;unsub();unsubMember();};
-  },[uid,schoolCode]);
+  },[uid,schoolCode,connectAttempt]);
 
   useEffect(()=>{
     if(school&&(isOwner||memberResolved)){
@@ -169,7 +170,7 @@ export default function KpiManager({ currentUser, onBack }:Props) {
     if(!/^[A-Za-z0-9_-]{8,128}$/.test(code)){setError('Mã trường không hợp lệ.');return;}
     setView('overview');setError('');setNotice('');
     if(code===schoolCode&&school){return;}
-    setSchool(null);setMember(null);setConnecting(true);setMemberResolved(false);setSchoolCode(code);
+    setSchool(null);setMember(null);setConnecting(true);setMemberResolved(false);setSchoolCode(code);setConnectAttempt(n=>n+1);
   }
   function leaveSchool() {
     setSchool(null);setMember(null);setConnecting(false);setMemberResolved(false);setSchoolCode('');setLookupCode('');setNotice('');setError('');setView('overview');
