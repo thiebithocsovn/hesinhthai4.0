@@ -681,35 +681,35 @@ service cloud.firestore {
       return d is map && d.keys().hasAll(['r15','r16','r17','r18','r19','r20','r21','r22','r23','r24','r27','r28','r29','r31','r32','r34','r35','r37','r38','r40','r41','r42','r44','r46','r47','r48','r50','r51','r52']) &&
         d.keys().hasOnly(['r15','r16','r17','r18','r19','r20','r21','r22','r23','r24','r27','r28','r29','r31','r32','r34','r35','r37','r38','r40','r41','r42','r44','r46','r47','r48','r50','r51','r52']) &&
         criteria[0].max == 10 && criteria[1].max == 15 && criteria[2].max == 5 && criteria[3].max == 20 && criteria[4].max == 30 && criteria[5].max == 20 &&
-        d.r15 is number && d.r15 >= 0 && d.r15 <= 1 && (d.r15 * 2) % 1 == 0 &&
-        d.r16 is number && d.r16 >= 0 && d.r16 <= 1 && (d.r16 * 2) % 1 == 0 &&
-        d.r17 is number && d.r17 >= 0 && d.r17 <= 1 && (d.r17 * 2) % 1 == 0 &&
-        d.r18 is number && d.r18 >= 0 && d.r18 <= 1 && (d.r18 * 2) % 1 == 0 &&
-        d.r19 is number && d.r19 >= 0 && d.r19 <= 1 && (d.r19 * 2) % 1 == 0 &&
-        d.r20 is number && d.r20 >= 0 && d.r20 <= 1 && (d.r20 * 2) % 1 == 0 &&
-        d.r21 is number && d.r21 >= 0 && d.r21 <= 1 && (d.r21 * 2) % 1 == 0 &&
-        d.r22 is number && d.r22 >= 0 && d.r22 <= 1 && (d.r22 * 2) % 1 == 0 &&
-        d.r23 is number && d.r23 >= 0 && d.r23 <= 1 && (d.r23 * 2) % 1 == 0 &&
-        d.r24 is number && d.r24 >= 0 && d.r24 <= 1 && (d.r24 * 2) % 1 == 0 &&
-        d.r27 is number && d.r27 >= 0 && d.r27 <= 2 && (d.r27 * 2) % 1 == 0 &&
-        d.r28 is number && d.r28 >= 0 && d.r28 <= 1.5 && (d.r28 * 2) % 1 == 0 &&
-        d.r29 is number && d.r29 >= 0 && d.r29 <= 1.5 && (d.r29 * 2) % 1 == 0 &&
-        d.r31 is number && d.r31 >= 0 && d.r31 <= 2 && (d.r31 * 2) % 1 == 0 &&
-        d.r32 is number && d.r32 >= 0 && d.r32 <= 1 && (d.r32 * 2) % 1 == 0 &&
-        d.r34 is number && d.r34 >= 0 && d.r34 <= 2 && (d.r34 * 2) % 1 == 0 &&
-        d.r35 is number && d.r35 >= 0 && d.r35 <= 2 && (d.r35 * 2) % 1 == 0 &&
-        d.r37 is number && d.r37 >= 0 && d.r37 <= 1.5 && (d.r37 * 2) % 1 == 0 &&
-        d.r38 is number && d.r38 >= 0 && d.r38 <= 1.5 && (d.r38 * 2) % 1 == 0 &&
-        d.r40 is number && d.r40 >= 0 && d.r40 <= 1 && (d.r40 * 2) % 1 == 0 &&
-        d.r41 is number && d.r41 >= 0 && d.r41 <= 2 && (d.r41 * 2) % 1 == 0 &&
-        d.r42 is number && d.r42 >= 0 && d.r42 <= 2 && (d.r42 * 2) % 1 == 0 &&
-        d.r44 is number && d.r44 >= 0 && d.r44 <= 20 && (d.r44 * 2) % 1 == 0 &&
-        d.r46 is number && d.r46 >= 0 && d.r46 <= 15 && (d.r46 * 2) % 1 == 0 &&
-        d.r47 is number && d.r47 >= 0 && d.r47 <= 10 && (d.r47 * 2) % 1 == 0 &&
-        d.r48 is number && d.r48 >= 0 && d.r48 <= 5 && (d.r48 * 2) % 1 == 0 &&
-        d.r50 is number && d.r50 >= 0 && d.r50 <= 8 && (d.r50 * 2) % 1 == 0 &&
-        d.r51 is number && d.r51 >= 0 && d.r51 <= 6 && (d.r51 * 2) % 1 == 0 &&
-        d.r52 is number && d.r52 >= 0 && d.r52 <= 6 && (d.r52 * 2) % 1 == 0 &&
+        d.r15 is number && d.r15 in [0, 0.5, 1] &&
+        d.r16 is number && d.r16 in [0, 0.5, 1] &&
+        d.r17 is number && d.r17 in [0, 0.5, 1] &&
+        d.r18 is number && d.r18 in [0, 0.5, 1] &&
+        d.r19 is number && d.r19 in [0, 0.5, 1] &&
+        d.r20 is number && d.r20 in [0, 0.5, 1] &&
+        d.r21 is number && d.r21 in [0, 0.5, 1] &&
+        d.r22 is number && d.r22 in [0, 0.5, 1] &&
+        d.r23 is number && d.r23 in [0, 0.5, 1] &&
+        d.r24 is number && d.r24 in [0, 0.5, 1] &&
+        d.r27 is number && d.r27 in [0, 0.5, 1, 1.5, 2] &&
+        d.r28 is number && d.r28 in [0, 0.5, 1, 1.5] &&
+        d.r29 is number && d.r29 in [0, 0.5, 1, 1.5] &&
+        d.r31 is number && d.r31 in [0, 0.5, 1, 1.5, 2] &&
+        d.r32 is number && d.r32 in [0, 0.5, 1] &&
+        d.r34 is number && d.r34 in [0, 0.5, 1, 1.5, 2] &&
+        d.r35 is number && d.r35 in [0, 0.5, 1, 1.5, 2] &&
+        d.r37 is number && d.r37 in [0, 0.5, 1, 1.5] &&
+        d.r38 is number && d.r38 in [0, 0.5, 1, 1.5] &&
+        d.r40 is number && d.r40 in [0, 0.5, 1] &&
+        d.r41 is number && d.r41 in [0, 0.5, 1, 1.5, 2] &&
+        d.r42 is number && d.r42 in [0, 0.5, 1, 1.5, 2] &&
+        d.r44 is number && d.r44 in [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10, 10.5, 11, 11.5, 12, 12.5, 13, 13.5, 14, 14.5, 15, 15.5, 16, 16.5, 17, 17.5, 18, 18.5, 19, 19.5, 20] &&
+        d.r46 is number && d.r46 in [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10, 10.5, 11, 11.5, 12, 12.5, 13, 13.5, 14, 14.5, 15] &&
+        d.r47 is number && d.r47 in [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10] &&
+        d.r48 is number && d.r48 in [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5] &&
+        d.r50 is number && d.r50 in [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8] &&
+        d.r51 is number && d.r51 in [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6] &&
+        d.r52 is number && d.r52 in [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6] &&
         d.r15 + d.r16 + d.r17 + d.r18 + d.r19 + d.r20 + d.r21 + d.r22 + d.r23 + d.r24 == scores.ethics &&
         d.r27 + d.r28 + d.r29 + d.r31 + d.r32 + d.r34 + d.r35 + d.r37 + d.r38 == scores.skills &&
         d.r40 + d.r41 + d.r42 == scores.innovation &&
