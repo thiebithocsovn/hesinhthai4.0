@@ -45,6 +45,8 @@ export interface KpiEntry {
   name: string;
   team: string;
   selfScores: KpiScores;
+  selfDetails?: Record<string,number>;
+  selfReflection?: { strengths:string; limitations:string; solutions:string };
   selfTotal: number;
   status: KpiEntryStatus;
   reviewScores: KpiScores | null;
