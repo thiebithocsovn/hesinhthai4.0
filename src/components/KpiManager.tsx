@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Building2, CheckCircle2, ClipboardCheck, Copy, Download, LayoutDashboard, LockKeyhole, Plus, Save, ShieldCheck, Settings2, Users, BarChart3, GraduationCap, ArrowRight, Search } from 'lucide-react';
+import { ArrowLeft, Building2, CheckCircle2, ClipboardCheck, Copy, Download, LayoutDashboard, LockKeyhole, Plus, Save, ShieldCheck, Settings2, Users, BarChart3, GraduationCap, ArrowRight, Search, ChevronDown, UserRound, CalendarDays, FileBarChart, LogIn } from 'lucide-react';
 import KpiInsights from './KpiInsights';
 import { collection, doc, getDoc, onSnapshot, query, where, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
@@ -45,6 +45,9 @@ export default function KpiManager({ currentUser, onBack }:Props) {
   const [member,setMember]=useState<KpiMember|null>(null);
   const [members,setMembers]=useState<KpiMember[]>([]);
   const [schoolName,setSchoolName]=useState('');
+  const [showCreate,setShowCreate]=useState(false);
+  const [connecting,setConnecting]=useState(false);
+  const [memberResolved,setMemberResolved]=useState(false);
   const [month,setMonth]=useState(currentMonth);
   const [period,setPeriod]=useState<KpiPeriod|null>(null);
   const [entries,setEntries]=useState<KpiEntry[]>([]);
@@ -71,6 +74,9 @@ export default function KpiManager({ currentUser, onBack }:Props) {
   const isOwner=!!school && school.ownerUid===uid;
   const isReviewer=isOwner || (member?.role==='reviewer' && member.status==='active');
   const isMember=!!school && (isOwner || member?.status==='active');
+  const roleLabel=isOwner?'Hiệu trưởng / Quản trị trường':isReviewer?'Tổ trưởng chuyên môn':'Giáo viên';
+  const identity=member?.name||userName;
+  const workspaceReady=!!school&&isMember&&!connecting;
   const criteria=period?.criteria || school?.criteria || DEFAULT_KPI_CRITERIA;
   const canEnter=period?.status==='open' && isMember && (!myEntry || myEntry.status==='draft' || myEntry.status==='returned');
   const preview=useMemo(()=>validateKpiScores(scores,criteria),[scores,criteria]);
@@ -85,32 +91,41 @@ export default function KpiManager({ currentUser, onBack }:Props) {
 
   useEffect(()=>{
     if(!uid) return;
-    const code=sessionStorage.getItem('edukpi.school.'+uid);
+    let code:string|null=null;
+    try{code=localStorage.getItem('edukpi.school.'+uid)||sessionStorage.getItem('edukpi.school.'+uid);}catch{code=sessionStorage.getItem('edukpi.school.'+uid);}
     if(code && /^[A-Za-z0-9_-]{8,128}$/.test(code)) {
-      setSchoolCode(code);setLookupCode(code);
+      setConnecting(true);setMemberResolved(false);setSchoolCode(code);setLookupCode(code);
     }
   },[uid]);
 
   useEffect(()=>{
-    setSchool(null);setMember(null);setMembers([]);setPeriod(null);
+    setSchool(null);setMember(null);setMembers([]);setPeriod(null);setMemberResolved(false);
     setEntries([]);setMyEntry(null);setScores(emptyKpiInputs());
-    if(!uid || !schoolCode) return;
+    if(!uid || !schoolCode){setConnecting(false);return;}
+    setConnecting(true);
     let cancelled=false;
     const schoolRef=doc(db,'kpiSchools',schoolCode);
     const unsub=onSnapshot(schoolRef,snapshot=>{
       if(cancelled)return;
-      if(!snapshot.exists()) { setSchool(null);setError('Không tìm thấy trường với mã này.');return; }
+      if(!snapshot.exists()) { setSchool(null);setConnecting(false);setError('Không tìm thấy trường với mã này.');return; }
       setSchool(snapshot.data() as KpiSchool);
       setCriteriaDraft((snapshot.data() as KpiSchool).criteria.map(item=>({...item})));
       setError('');
-    },err=>{if(!cancelled){setSchool(null);fail(err);}});
+    },err=>{if(!cancelled){setSchool(null);setConnecting(false);fail(err);}});
     const memberRef=doc(db,'kpiSchools',schoolCode,'members',uid);
     const unsubMember=onSnapshot(memberRef,snapshot=>{
-      if(!cancelled)setMember(snapshot.exists()?snapshot.data() as KpiMember:null);
-    },err=>{if(!cancelled && (err as {code?:string}).code!=='permission-denied')fail(err);});
+      if(!cancelled){setMember(snapshot.exists()?snapshot.data() as KpiMember:null);setMemberResolved(true);}
+    },err=>{if(!cancelled){setMemberResolved(true);if((err as {code?:string}).code!=='permission-denied')fail(err);}});
     return ()=>{cancelled=true;unsub();unsubMember();};
   },[uid,schoolCode]);
 
+  useEffect(()=>{
+    if(school&&(isOwner||memberResolved)){
+      setConnecting(false);
+      if(isMember){try{localStorage.setItem('edukpi.school.'+uid,schoolCode);sessionStorage.setItem('edukpi.school.'+uid,schoolCode);}catch{/* storage unavailable */}}
+    }
+  },[school,schoolCode,uid,isOwner,isMember,memberResolved]);
+  useEffect(()=>{if((view==='review'&&!isReviewer)||(view==='settings'&&!isOwner))setView('overview');},[view,isReviewer,isOwner]);
   useEffect(()=>{
     setPeriod(null);setMyEntry(null);setEntries([]);setScores(emptyKpiInputs());
   },[schoolCode,month]);
@@ -152,21 +167,20 @@ export default function KpiManager({ currentUser, onBack }:Props) {
   function connect() {
     const code=lookupCode.trim();
     if(!/^[A-Za-z0-9_-]{8,128}$/.test(code)){setError('Mã trường không hợp lệ.');return;}
-    setView('overview');
-    setSchoolCode(code);
-    sessionStorage.setItem('edukpi.school.'+uid,code);
+    setView('overview');setError('');setNotice('');
+    if(code===schoolCode&&school){return;}
+    setSchool(null);setMember(null);setConnecting(true);setMemberResolved(false);setSchoolCode(code);
   }
   function leaveSchool() {
-    setSchoolCode('');setLookupCode('');setNotice('');setError('');setView('overview');
-    sessionStorage.removeItem('edukpi.school.'+uid);
+    setSchool(null);setMember(null);setConnecting(false);setMemberResolved(false);setSchoolCode('');setLookupCode('');setNotice('');setError('');setView('overview');
+    try{localStorage.removeItem('edukpi.school.'+uid);sessionStorage.removeItem('edukpi.school.'+uid);}catch{/* storage unavailable */}
   }
   async function createSchool() {
     if(!schoolName.trim() || schoolName.trim().length>160){setError('Tên trường phải từ 1 đến 160 ký tự.');return;}
     await safely(async()=>{
       const ref=doc(collection(db,'kpiSchools'));
       await setDoc(ref,{name:schoolName.trim(),ownerUid:uid,criteria:DEFAULT_KPI_CRITERIA,createdAt:serverTimestamp()});
-      setLookupCode(ref.id);setSchoolCode(ref.id);setView('overview');
-      sessionStorage.setItem('edukpi.school.'+uid,ref.id);
+      setShowCreate(false);setConnecting(true);setMemberResolved(false);setLookupCode(ref.id);setSchoolCode(ref.id);setView('overview');
       success('Đã tạo trường. Hãy thêm giáo viên bằng mã UID và mở tháng đánh giá.');
     });
   }
@@ -279,85 +293,76 @@ export default function KpiManager({ currentUser, onBack }:Props) {
   const missingMembers=members.filter(m=>!entries.some(e=>e.uid===m.uid&&e.status!=='draft'));
   const filteredEntries=entries.filter(e=>(reviewFilter==='all'||e.status===reviewFilter) && (e.name+' '+e.team).toLocaleLowerCase('vi').includes(reviewSearch.trim().toLocaleLowerCase('vi')));
   const copyText=(value:string,label:string)=>{void navigator.clipboard.writeText(value).then(()=>setNotice(label)).catch(()=>setError('Không sao chép được. Hãy sao chép thủ công.'));};
-  const actions=[{key:'overview' as const,name:'Tổng quan',icon:LayoutDashboard},{key:'score' as const,name:'Tự chấm điểm',icon:ClipboardCheck},...(isReviewer?[{key:'review' as const,name:'Duyệt phiếu',icon:ShieldCheck}]:[]),...(isOwner?[{key:'settings' as const,name:'Thiết lập',icon:Settings2}]:[])];
+  const actions=[{key:'overview' as const,name:'Tổng quan & báo cáo',icon:LayoutDashboard},{key:'score' as const,name:'KPI cá nhân',icon:ClipboardCheck},...(isReviewer?[{key:'review' as const,name:'Xét duyệt KPI',icon:ShieldCheck}]:[]),...(isOwner?[{key:'settings' as const,name:'Nhân sự & thiết lập',icon:Settings2}]:[])];
 
-  return <main className="min-h-screen flex-1 overflow-auto bg-[#f5f7fb] text-slate-900">
-    <div className="mx-auto max-w-[1360px] px-3 py-5 sm:px-6 lg:px-8">
-      <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <button type="button" onClick={onBack} aria-label="Quay lại hệ sinh thái" className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white hover:bg-slate-50"><ArrowLeft size={18}/></button>
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-md shadow-indigo-200"><BarChart3 size={23}/></div>
-          <div><h1 className="text-xl font-black tracking-tight sm:text-2xl">EduKPI <span className="text-indigo-600">AI</span></h1><p className="text-[11px] font-semibold tracking-wide text-slate-500">NỀN TẢNG KPI TRƯỜNG HỌC</p></div>
+  return <main className="min-h-screen flex-1 overflow-auto bg-[#f4f6fa] text-slate-900">
+    <div className="mx-auto max-w-[1600px] px-3 py-4 sm:px-6 lg:px-8">
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+        <div className="flex min-w-0 items-center gap-3">
+          <button type="button" onClick={onBack} aria-label="Quay lại hệ sinh thái" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white hover:bg-slate-50"><ArrowLeft size={18}/></button>
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#243d78] text-white"><BarChart3 size={22}/></div>
+          <div className="min-w-0"><h1 className="text-lg font-bold tracking-tight sm:text-xl">EduKPI <span className="text-indigo-600">AI</span></h1><p className="text-xs text-slate-500">Quản trị đánh giá nhà trường</p></div>
         </div>
-        {school&&<button type="button" onClick={leaveSchool} className={secondary}>Đổi trường</button>}
+        {uid&&<div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-700"><UserRound size={20}/></div>
+          <div className="min-w-0"><p className="max-w-56 truncate text-sm font-semibold">{identity}</p><p className="text-xs text-slate-500">{workspaceReady?roleLabel:'Tài khoản Edu AI'}</p></div>
+          {workspaceReady&&<button type="button" onClick={leaveSchool} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold hover:bg-slate-50">Đổi trường</button>}
+        </div>}
       </header>
       {notice && <p role="status" className="mb-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
       {error && <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p>}
-      {!uid && <div className={box}>Cần đăng nhập tài khoản giáo viên hợp lệ để truy cập KPI.</div>}
-      {uid && !school && <div className="grid gap-5 lg:grid-cols-2">
-        <section className="relative overflow-hidden rounded-[28px] bg-[#14213e] p-6 text-white shadow-xl shadow-slate-200 sm:p-9">
-          <div className="pointer-events-none absolute -right-20 -top-24 h-64 w-64 rounded-full bg-indigo-400/20 blur-2xl"/>
-          <div className="relative">
-            <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold"><GraduationCap size={16}/> Không gian KPI của bạn</span>
-            <h2 className="mt-6 text-2xl font-extrabold tracking-tight">Vào trường đang sử dụng</h2>
-            <p className="mt-2 text-sm leading-6 text-slate-300">Nhập mã trường do quản trị cung cấp để tự chấm điểm, xem báo cáo cá nhân và lịch sử đánh giá.</p>
-            <label className="mt-7 block text-xs font-bold text-slate-200" htmlFor="kpi-school-code">Mã trường</label>
-            <input id="kpi-school-code" className="mt-2 w-full rounded-xl border border-white/20 bg-white px-4 py-3 text-slate-900 outline-none focus:ring-4 focus:ring-indigo-500/30" value={lookupCode} onChange={e=>setLookupCode(e.target.value)} placeholder="Nhập mã do nhà trường cung cấp"/>
-            <button type="button" className={primary+' mt-3 w-full'} onClick={connect}>Mở EduKPI <ArrowRight size={17}/></button>
-            <div className="mt-6 rounded-2xl border border-white/15 bg-white/10 p-4">
-              <p className="text-xs font-semibold text-slate-300">Mã UID tài khoản của bạn</p>
-              <p className="mt-2 select-all break-all font-mono text-sm text-white">{uid}</p>
-              <button type="button" onClick={()=>copyText(uid,'Đã sao chép UID tài khoản.')} className="mt-3 inline-flex items-center gap-2 text-xs font-bold text-indigo-200 hover:text-white"><Copy size={14}/> Sao chép UID gửi quản trị trường</button>
-            </div>
-          </div>
-        </section>
-        <section className={box+' flex flex-col justify-between'}>
-          <div>
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600"><Building2 size={25}/></div>
-            <p className="mt-6 text-xs font-bold uppercase tracking-widest text-indigo-600">Thiết lập tổ chức</p>
-            <h2 className="mt-2 text-2xl font-extrabold tracking-tight text-slate-900">Khởi tạo trường mới</h2>
-            <p className="mt-2 text-sm leading-6 text-slate-500">Mỗi trường có dữ liệu riêng, bộ tiêu chí riêng và hệ thống quản lý theo cấp trường → tổ → cá nhân.</p>
-            <label className="mt-7 block text-xs font-semibold text-slate-600" htmlFor="kpi-school-name">Tên trường học</label>
-            <input id="kpi-school-name" className={inputClass+' mt-2'} value={schoolName} onChange={e=>setSchoolName(e.target.value)} placeholder="Ví dụ: Trường TH&THCS Na Rì 1"/>
-            <button type="button" disabled={busy} className={primary+' mt-4 w-full'} onClick={()=>void createSchool()}><Plus size={17}/> Tạo trường và làm quản trị KPI</button>
-          </div>
-          <div className="mt-8 grid grid-cols-3 gap-2 border-t border-slate-100 pt-5 text-center text-xs font-medium text-slate-500"><span>Đa trường</span><span>Phân quyền</span><span>Tháng · Quý · Năm</span></div>
-        </section>
-      </div>}
-      {uid && school && !isMember && <section className={box}>
+      {!uid && <div className={box}>Đăng nhập bằng tài khoản Edu AI để sử dụng EduKPI. Giáo viên, tổ trưởng và hiệu trưởng dùng cùng một tài khoản hệ thống theo quyền được cấp.<button type="button" className={primary+' mt-4'} onClick={onBack}><LogIn size={16}/> Quay lại cổng Edu AI</button></div>}
+      {uid&&connecting&&<section className={box+' mx-auto max-w-xl'} role="status"><h2 className="text-lg font-semibold">Đang kết nối nhà trường</h2><p className="mt-2 text-sm text-slate-500">Đang kiểm tra tài khoản và quyền truy cập...</p><button type="button" className={secondary+' mt-4'} onClick={leaveSchool}>Đổi mã trường</button></section>}
+      {uid&&!school&&!connecting&&<section className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-9">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-700"><Building2 size={28}/></div>
+        <h2 className="mt-4 text-center text-2xl font-bold">Vào không gian nhà trường</h2>
+        <p className="mt-2 text-center text-sm leading-6 text-slate-500">Một cổng truy cập chung cho giáo viên, tổ trưởng và hiệu trưởng. Quyền được xác định tự động theo tài khoản.</p>
+        <form className="mt-6" onSubmit={e=>{e.preventDefault();connect();}}>
+          <label className="text-sm font-semibold" htmlFor="kpi-school-code">Mã trường</label>
+          <input id="kpi-school-code" className={inputClass+' mt-2'} value={lookupCode} onChange={e=>setLookupCode(e.target.value)} placeholder="Nhập mã do nhà trường cấp"/>
+          <button type="submit" className={primary+' mt-3 w-full'}>Vào EduKPI <ArrowRight size={17}/></button>
+        </form>
+        <details className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <summary className="cursor-pointer text-sm font-medium text-slate-600">Thông tin tài khoản / UID</summary>
+          <p className="mt-2 select-all break-all font-mono text-xs">{uid}</p>
+          <button type="button" onClick={()=>copyText(uid,'Đã sao chép UID tài khoản.')} className="mt-2 inline-flex items-center gap-2 text-xs font-semibold text-indigo-700"><Copy size={14}/> Sao chép UID gửi quản trị trường</button>
+        </details>
+        <div className="mt-5 border-t border-slate-100 pt-4">
+          <button type="button" aria-expanded={showCreate} className="flex w-full items-center justify-between text-sm font-semibold text-slate-600" onClick={()=>setShowCreate(v=>!v)}>Thiết lập trường mới <ChevronDown size={16}/></button>
+          {showCreate&&<div className="mt-4"><p className="mb-3 text-sm text-slate-500">Chỉ khởi tạo khi đơn vị chưa có không gian EduKPI. Không tạo lại trường đã tồn tại.</p><label htmlFor="kpi-school-name" className="text-sm font-medium">Tên trường</label><input id="kpi-school-name" className={inputClass+' mt-1'} value={schoolName} onChange={e=>setSchoolName(e.target.value)} placeholder="Tên đầy đủ của đơn vị"/><button type="button" disabled={busy} className={secondary+' mt-3 w-full'} onClick={()=>void createSchool()}><Plus size={16}/> Khởi tạo không gian trường</button></div>}
+        </div>
+      </section>}
+      {uid && school && !connecting && memberResolved && !isMember && <section className={box}>
         <h2 className="text-xl font-semibold">Tài khoản chưa có quyền vào trường</h2>
         <p className="mt-2 text-slate-600">Nhà trường cần thêm UID <strong className="break-all">{uid}</strong> vào danh sách giáo viên của {school.name}.</p>
         <button type="button" onClick={leaveSchool} className={secondary+' mt-4'}>Nhập mã khác</button>
       </section>}
-      {uid && school && isMember && <>
-        <section className="relative mb-5 overflow-hidden rounded-[28px] bg-[#111d38] px-5 py-7 text-white shadow-xl shadow-slate-200 sm:px-8 sm:py-8">
-          <div className="pointer-events-none absolute -right-20 -top-24 h-64 w-64 rounded-full bg-indigo-400/20 blur-2xl"/>
-          <div className="relative flex flex-wrap items-end justify-between gap-4">
-            <div className="max-w-2xl">
-              <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide text-indigo-100">{isOwner?'Cấp trường':isReviewer?'Cấp tổ':'Cấp cá nhân'}</span>
-              <h2 className="mt-4 text-2xl font-extrabold tracking-tight sm:text-3xl">{school.name}</h2>
-              <p className="mt-2 text-sm leading-6 text-slate-300">Một hệ thống cho trường, tổ chuyên môn và cá nhân. Đơn giản khi sử dụng, minh bạch khi đánh giá.</p>
-              <button type="button" onClick={()=>copyText(schoolCode,'Đã sao chép mã trường.')} className="mt-3 inline-flex items-center gap-2 text-xs font-semibold text-indigo-200"><Copy size={14}/> Sao chép mã trường</button>
-            </div>
-            <div className="flex flex-wrap gap-2 text-sm"><span className="rounded-xl border border-white/15 bg-white/10 px-4 py-3">{isOwner?'Quản trị trường':isReviewer?'Tổ '+member?.team:'Giáo viên'}</span>
-              <span className="rounded-xl border border-white/15 bg-white/10 px-4 py-3">{period?.status==='open'?'Kỳ đang mở':period?.status==='closed'?'Đã khóa kỳ':'Chưa mở kỳ'}</span></div>
+      {uid && school && workspaceReady && <div className="grid items-start gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
+        <aside className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm lg:sticky lg:top-4">
+          <div className="border-b border-slate-100 px-3 pb-4 pt-2">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-indigo-700"><Building2 size={16}/> Nhà trường</div>
+            <h2 className="mt-2 break-words text-base font-bold leading-snug">{school.name}</h2>
+            <p className="mt-2 text-xs text-slate-500">{roleLabel}{!isOwner&&member?.team?' · '+member.team:''}</p>
+            {isOwner&&<button type="button" onClick={()=>copyText(schoolCode,'Đã sao chép mã trường.')} className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-700"><Copy size={14}/> Sao chép mã trường</button>}
           </div>
-        </section>
-        <nav aria-label="Điều hướng EduKPI" className="mb-5 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm">
-          <div className="flex min-w-max gap-1">{actions.map(action=><button type="button" key={action.key} onClick={()=>{setView(action.key);setReviewTarget(null);}} aria-current={view===action.key?'page':undefined}
-            className={'inline-flex items-center gap-2 rounded-xl px-4 py-3 text-sm font-bold transition-colors sm:px-5 '+(view===action.key?'bg-[#273d81] text-white':'text-slate-600 hover:bg-slate-50')}>
-            <action.icon size={17}/>{action.name}{action.key==='review'&&pendingReviews>0&&<span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">{pendingReviews}</span>}
-          </button>)}</div>
-        </nav>
+          <nav aria-label="Điều hướng EduKPI" className="mt-3 flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible">
+            {actions.map(action=><button type="button" key={action.key} onClick={()=>{setView(action.key);setReviewTarget(null);}} aria-current={view===action.key?'page':undefined}
+              className={'flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-3 text-left text-sm font-semibold transition-colors '+(view===action.key?'bg-[#243d78] text-white':'text-slate-600 hover:bg-slate-100')}>
+              <action.icon size={18} className="shrink-0"/><span className="flex-1">{action.name}</span>{action.key==='review'&&pendingReviews>0&&<span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">{pendingReviews}</span>}
+            </button>)}
+          </nav>
+          <p className="hidden border-t border-slate-100 px-3 pb-2 pt-4 mt-3 text-xs leading-5 text-slate-500 lg:block"><ShieldCheck size={14} className="mr-1 inline text-indigo-700"/> Dữ liệu hiển thị theo quyền của tài khoản.</p>
+        </aside>
+        <div className="min-w-0">
         <section className={box+' mb-4'}>
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div><p className="text-xs font-semibold uppercase tracking-widest text-indigo-600">{isOwner?'Quản trị trường':isReviewer?'Tổ chuyên môn':'Giáo viên'}</p>
-              <h2 className="mt-1 text-xl font-bold">Quản lý kỳ KPI · Tháng {Number(month.slice(-2))}/{month.slice(0,4)}</h2>
-              <p className="mt-1 text-xs text-slate-500">Mã trường: <span className="select-all font-mono">{schoolCode}</span></p>
+            <div><p className="text-xs font-semibold uppercase tracking-widest text-indigo-600">{actions.find(a=>a.key===view)?.name||'Tổng quan'}</p>
+              <h2 className="mt-1 text-xl font-bold">Kỳ đánh giá · Tháng {Number(month.slice(-2))}/{month.slice(0,4)}</h2>
+              <p className="mt-1 text-xs text-slate-500">{isOwner?'Phạm vi toàn trường':isReviewer?'Phạm vi tổ '+(member?.team||''):'Phạm vi hồ sơ cá nhân'}</p>
             </div>
             <div className="flex flex-wrap items-end gap-2">
               <label className="text-xs font-medium text-slate-600">Tháng đánh giá
-                <input type="month" className={inputClass+' mt-1'} value={month} onChange={event=>setMonth(event.target.value)}/>
+                <input type="month" className={inputClass+' mt-1'} value={month} onChange={event=>{if(/^\d{4}-(0[1-9]|1[0-2])$/.test(event.target.value)){setReviewTarget(null);setMonth(event.target.value);}}}/>
               </label>
               {isOwner && <button type="button" disabled={busy} className={primary} onClick={()=>void openPeriod()}>
                 {period?(period.status==='open'?<LockKeyhole size={17}/>:<Plus size={17}/>):<Plus size={17}/>}
@@ -458,7 +463,8 @@ export default function KpiManager({ currentUser, onBack }:Props) {
           <label className="mt-4 block text-sm font-medium">Nhận xét / yêu cầu làm rõ<textarea className={inputClass+' mt-2'} rows={3} value={reviewNote} onChange={e=>setReviewNote(e.target.value)} maxLength={1500}/></label>
           <div className="mt-4 flex flex-wrap justify-end gap-2"><button className={secondary} disabled={busy || !reviewNote.trim() || reviewTarget.status!=='submitted'} onClick={()=>void review('returned')}>Trả lại bổ sung</button><button className={primary} disabled={busy} onClick={()=>void review('reviewed')}><ShieldCheck size={17}/> Xác nhận điểm tổ</button></div>
         </div></div>}
-      </>}
+        </div>
+      </div>}
     </div>
   </main>;
 }
