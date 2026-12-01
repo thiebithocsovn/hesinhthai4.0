@@ -20,6 +20,12 @@ const ids = {
   english:'teacher-anh-002',
   outsider:'outsider-003',
 };
+import { TEACHER_ITEMS, detailInputs, parseTeacherDetail } from '../src/lib/kpiTeacherRubric';
+const detail=Object.fromEntries(TEACHER_ITEMS.map(item=>[item.id,item.max]));
+assert.equal(TEACHER_ITEMS.length,29);
+const detailParsed=parseTeacherDetail(detailInputs(detail));
+assert.ok(!('error' in detailParsed));
+const reflection={strengths:'Tự đánh giá',limitations:'Hạn chế',solutions:'Khắc phục'};
 const scores:KpiScores={ethics:10,skills:15,innovation:5,quantity:20,quality:30,timeliness:20};
 const ownerDoc=(school:string)=>doc(environment.authenticatedContext(ids.ownerA).firestore(),'kpiSchools',school);
 const memberPath=(school:string,uid:string)=>['kpiSchools',school,'members',uid] as const;
@@ -83,7 +89,7 @@ try {
     status:'submitted',reviewScores:null,reviewTotal:null,note:'',reviewedBy:'',approvedBy:'',
     createdAt:serverTimestamp(),updatedAt:serverTimestamp(),
   });
-  await assertSucceeds(setDoc(doc(math,...entryPath(ids.schoolA,month,ids.math)),myEntry(ids.math,'Giáo viên Toán','Toán')));
+  await assertSucceeds(setDoc(doc(math,...entryPath(ids.schoolA,month,ids.math)),{...myEntry(ids.math,'Giáo viên Toán','Toán'),selfDetails:detail,selfReflection:reflection}));
   await assertSucceeds(setDoc(doc(english,...entryPath(ids.schoolA,month,ids.english)),myEntry(ids.english,'Giáo viên Anh','Tiếng Anh')));
   await assertSucceeds(getDoc(doc(math,...entryPath(ids.schoolA,month,ids.math))));
   await assertFails(getDoc(doc(math,...entryPath(ids.schoolA,month,ids.english))));
@@ -108,7 +114,11 @@ try {
     status:'returned',reviewScores:scores,reviewTotal:100,reviewedBy:ids.reviewer,
     note:'Bổ sung căn cứ đánh giá',updatedAt:serverTimestamp(),
   }));
+  await assertFails(updateDoc(mathEntry,{selfDetails:{...detail,r15:2},updatedAt:serverTimestamp()}));
+  await assertFails(updateDoc(mathEntry,{selfDetails:{...detail,r15:0},updatedAt:serverTimestamp()}));
+  await assertFails(updateDoc(reviewerEntry,{selfReflection:{...reflection,strengths:'Thay đổi trái quyền'},updatedAt:serverTimestamp()}));
   await assertSucceeds(updateDoc(mathEntry,{
+    selfDetails:detail,selfReflection:reflection,
     selfScores:scores,selfTotal:100,status:'submitted',updatedAt:serverTimestamp(),
     reviewScores:null,reviewTotal:null,note:'',reviewedBy:'',
   }));

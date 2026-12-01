@@ -677,12 +677,61 @@ service cloud.firestore {
       return scores.ethics + scores.skills + scores.innovation +
         scores.quantity + scores.quality + scores.timeliness;
     }
+    function kpiTeacherDetailSafe(d, scores, criteria) {
+      return d is map && d.keys().hasAll(['r15','r16','r17','r18','r19','r20','r21','r22','r23','r24','r27','r28','r29','r31','r32','r34','r35','r37','r38','r40','r41','r42','r44','r46','r47','r48','r50','r51','r52']) &&
+        d.keys().hasOnly(['r15','r16','r17','r18','r19','r20','r21','r22','r23','r24','r27','r28','r29','r31','r32','r34','r35','r37','r38','r40','r41','r42','r44','r46','r47','r48','r50','r51','r52']) &&
+        criteria[0].max == 10 && criteria[1].max == 15 && criteria[2].max == 5 && criteria[3].max == 20 && criteria[4].max == 30 && criteria[5].max == 20 &&
+        d.r15 is number && d.r15 >= 0 && d.r15 <= 1 && (d.r15 * 2) % 1 == 0 &&
+        d.r16 is number && d.r16 >= 0 && d.r16 <= 1 && (d.r16 * 2) % 1 == 0 &&
+        d.r17 is number && d.r17 >= 0 && d.r17 <= 1 && (d.r17 * 2) % 1 == 0 &&
+        d.r18 is number && d.r18 >= 0 && d.r18 <= 1 && (d.r18 * 2) % 1 == 0 &&
+        d.r19 is number && d.r19 >= 0 && d.r19 <= 1 && (d.r19 * 2) % 1 == 0 &&
+        d.r20 is number && d.r20 >= 0 && d.r20 <= 1 && (d.r20 * 2) % 1 == 0 &&
+        d.r21 is number && d.r21 >= 0 && d.r21 <= 1 && (d.r21 * 2) % 1 == 0 &&
+        d.r22 is number && d.r22 >= 0 && d.r22 <= 1 && (d.r22 * 2) % 1 == 0 &&
+        d.r23 is number && d.r23 >= 0 && d.r23 <= 1 && (d.r23 * 2) % 1 == 0 &&
+        d.r24 is number && d.r24 >= 0 && d.r24 <= 1 && (d.r24 * 2) % 1 == 0 &&
+        d.r27 is number && d.r27 >= 0 && d.r27 <= 2 && (d.r27 * 2) % 1 == 0 &&
+        d.r28 is number && d.r28 >= 0 && d.r28 <= 1.5 && (d.r28 * 2) % 1 == 0 &&
+        d.r29 is number && d.r29 >= 0 && d.r29 <= 1.5 && (d.r29 * 2) % 1 == 0 &&
+        d.r31 is number && d.r31 >= 0 && d.r31 <= 2 && (d.r31 * 2) % 1 == 0 &&
+        d.r32 is number && d.r32 >= 0 && d.r32 <= 1 && (d.r32 * 2) % 1 == 0 &&
+        d.r34 is number && d.r34 >= 0 && d.r34 <= 2 && (d.r34 * 2) % 1 == 0 &&
+        d.r35 is number && d.r35 >= 0 && d.r35 <= 2 && (d.r35 * 2) % 1 == 0 &&
+        d.r37 is number && d.r37 >= 0 && d.r37 <= 1.5 && (d.r37 * 2) % 1 == 0 &&
+        d.r38 is number && d.r38 >= 0 && d.r38 <= 1.5 && (d.r38 * 2) % 1 == 0 &&
+        d.r40 is number && d.r40 >= 0 && d.r40 <= 1 && (d.r40 * 2) % 1 == 0 &&
+        d.r41 is number && d.r41 >= 0 && d.r41 <= 2 && (d.r41 * 2) % 1 == 0 &&
+        d.r42 is number && d.r42 >= 0 && d.r42 <= 2 && (d.r42 * 2) % 1 == 0 &&
+        d.r44 is number && d.r44 >= 0 && d.r44 <= 20 && (d.r44 * 2) % 1 == 0 &&
+        d.r46 is number && d.r46 >= 0 && d.r46 <= 15 && (d.r46 * 2) % 1 == 0 &&
+        d.r47 is number && d.r47 >= 0 && d.r47 <= 10 && (d.r47 * 2) % 1 == 0 &&
+        d.r48 is number && d.r48 >= 0 && d.r48 <= 5 && (d.r48 * 2) % 1 == 0 &&
+        d.r50 is number && d.r50 >= 0 && d.r50 <= 8 && (d.r50 * 2) % 1 == 0 &&
+        d.r51 is number && d.r51 >= 0 && d.r51 <= 6 && (d.r51 * 2) % 1 == 0 &&
+        d.r52 is number && d.r52 >= 0 && d.r52 <= 6 && (d.r52 * 2) % 1 == 0 &&
+        d.r15 + d.r16 + d.r17 + d.r18 + d.r19 + d.r20 + d.r21 + d.r22 + d.r23 + d.r24 == scores.ethics &&
+        d.r27 + d.r28 + d.r29 + d.r31 + d.r32 + d.r34 + d.r35 + d.r37 + d.r38 == scores.skills &&
+        d.r40 + d.r41 + d.r42 == scores.innovation &&
+        d.r44 == scores.quantity &&
+        d.r46 + d.r47 + d.r48 == scores.quality &&
+        d.r50 + d.r51 + d.r52 == scores.timeliness;
+    }
+    function kpiReflectionSafe(r) {
+      return r is map && r.keys().hasAll(['strengths','limitations','solutions']) &&
+        r.keys().hasOnly(['strengths','limitations','solutions']) &&
+        r.strengths is string && r.strengths.size() <= 4000 &&
+        r.limitations is string && r.limitations.size() <= 4000 &&
+        r.solutions is string && r.solutions.size() <= 4000;
+    }
     function kpiEntryShape(uid, criteria) {
       let data = incoming();
       return data.keys().hasAll(['uid','name','team','selfScores','selfTotal','status',
           'reviewScores','reviewTotal','note','reviewedBy','approvedBy','createdAt','updatedAt']) &&
         data.keys().hasOnly(['uid','name','team','selfScores','selfTotal','status',
-          'reviewScores','reviewTotal','note','reviewedBy','approvedBy','createdAt','updatedAt']) &&
+          'reviewScores','reviewTotal','note','reviewedBy','approvedBy','createdAt','updatedAt','selfDetails','selfReflection']) &&
+        (!('selfDetails' in data) || kpiTeacherDetailSafe(data.selfDetails,data.selfScores,criteria)) &&
+        (!('selfReflection' in data) || kpiReflectionSafe(data.selfReflection)) &&
         data.uid == uid &&
         data.name is string && data.name.size() > 0 && data.name.size() <= 160 &&
         data.team is string && data.team.size() <= 120 &&
@@ -783,13 +832,14 @@ service cloud.firestore {
             (
               (isOwner(employeeUid) && (kpiActiveMember(schoolId) || kpiOwner(schoolId)) &&
                 existing().status in ['draft','returned'] &&
+                (!('selfDetails' in existing()) || 'selfDetails' in incoming()) &&
                 incoming().status in ['draft','submitted'] &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['selfScores','selfTotal','status','updatedAt',
+                incoming().diff(existing()).affectedKeys().hasOnly(['selfScores','selfTotal','status','updatedAt','selfDetails','selfReflection',
                   'reviewScores','reviewTotal','note','reviewedBy']) &&
                 (existing().status == 'returned' ?
                   (incoming().reviewScores == null && incoming().reviewTotal == null &&
                     incoming().note == '' && incoming().reviewedBy == '') :
-                  incoming().diff(existing()).affectedKeys().hasOnly(['selfScores','selfTotal','status','updatedAt'])))
+                  incoming().diff(existing()).affectedKeys().hasOnly(['selfScores','selfTotal','status','updatedAt','selfDetails','selfReflection'])))
               ||
               (kpiReviewer(schoolId) && !isOwner(employeeUid) &&
                 (kpiOwner(schoolId) || existing().team == get(kpiMemberPath(schoolId, request.auth.uid)).data.team) &&

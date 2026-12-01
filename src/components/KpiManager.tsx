@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Building2, CheckCircle2, ClipboardCheck, Copy, Download, LayoutDashboard, LockKeyhole, Plus, Save, ShieldCheck, Settings2, Users, BarChart3, ArrowRight, Search, ChevronDown, UserRound, LogIn, GraduationCap, BriefcaseBusiness } from 'lucide-react';
 import KpiInsights from './KpiInsights';
 import KpiLoginFrame from './KpiLoginFrame';
+import { TeacherScoreTable, TeacherReflectionFields } from './KpiTeacherScoreTable';
+import { TEACHER_ITEMS, detailInputs, emptyReflection, parseTeacherDetail, teacherRubricMatches, type TeacherReflection } from '../lib/kpiTeacherRubric';
 import { collection, doc, getDoc, onSnapshot, query, where, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import type { Teacher } from '../types';
@@ -66,6 +68,8 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
   const [entries,setEntries]=useState<KpiEntry[]>([]);
   const [myEntry,setMyEntry]=useState<KpiEntry|null>(null);
   const [scores,setScores]=useState<Record<KpiKey,string>>(emptyKpiInputs);
+  const [details,setDetails]=useState<Record<string,string>>(()=>detailInputs());
+  const [reflection,setReflection]=useState<TeacherReflection>(emptyReflection);
   const [criteriaDraft,setCriteriaDraft]=useState<KpiCriterion[]>(DEFAULT_KPI_CRITERIA.map(c=>({...c})));
   const [uidToAdd,setUidToAdd]=useState('');
   const [nameToAdd,setNameToAdd]=useState('');
@@ -100,7 +104,9 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
   const workspaceReady=!!school&&isMember&&!connecting&&activeRole!==null;
   const criteria=period?.criteria || school?.criteria || DEFAULT_KPI_CRITERIA;
   const canEnter=period?.status==='open' && workspaceReady && (!myEntry || myEntry.status==='draft' || myEntry.status==='returned');
-  const preview=useMemo(()=>validateKpiScores(scores,criteria),[scores,criteria]);
+  const detailed=(activeRole==='teacher'||!!myEntry?.selfDetails)&&teacherRubricMatches(criteria);
+  const parsedDetail=useMemo(()=>parseTeacherDetail(details),[details]);
+  const preview=useMemo(()=>detailed&&canEnter?('error' in parsedDetail?parsedDetail:validateKpiScores(parsedDetail.inputs,criteria)):validateKpiScores(scores,criteria),[scores,criteria,detailed,canEnter,parsedDetail]);
 
   function success(text:string) { setNotice(text); setError(''); setReportRefresh(n=>n+1); }
   function fail(err:unknown) { setError(messageOf(err)); setNotice(''); }
@@ -121,7 +127,7 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
 
   useEffect(()=>{
     setSchool(null);setMember(null);setMembers([]);setPeriod(null);setMemberResolved(false);setRoleSession(null);setRoleChoice(null);setRoleError('');setReviewTarget(null);
-    setEntries([]);setMyEntry(null);setScores(emptyKpiInputs());
+    setEntries([]);setMyEntry(null);setScores(emptyKpiInputs());setDetails(detailInputs());setReflection(emptyReflection());
     if(!uid || !schoolCode){setConnecting(false);return;}
     setConnecting(true);
     let cancelled=false;
@@ -148,7 +154,7 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
   },[school,schoolCode,uid,assignedOwner,isMember,memberResolved]);
   useEffect(()=>{if((view==='review'&&!isReviewer)||(view==='settings'&&!isOwner))setView('overview');},[view,isReviewer,isOwner]);
   useEffect(()=>{
-    setPeriod(null);setMyEntry(null);setEntries([]);setScores(emptyKpiInputs());setReviewTarget(null);
+    setPeriod(null);setMyEntry(null);setEntries([]);setScores(emptyKpiInputs());setDetails(detailInputs());setReflection(emptyReflection());setReviewTarget(null);
   },[schoolCode,month,activeRole]);
   useEffect(()=>{setMembers([]);setEntries([]);},[schoolCode,activeRole,member?.team]);
 
@@ -164,7 +170,7 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
     const ref=doc(db,'kpiSchools',schoolCode,'periods',month,'entries',uid);
     return onSnapshot(ref,snapshot=>{
       const item=snapshot.exists()?snapshot.data() as KpiEntry:null;
-      setMyEntry(item);setScores(fromScores(item?.selfScores));
+      setMyEntry(item);setScores(fromScores(item?.selfScores));setDetails(detailInputs(item?.selfDetails));setReflection(item?.selfReflection||emptyReflection());
     },err=>fail(err));
   },[workspaceReady,schoolCode,month,period?.status,uid]);
 
@@ -269,17 +275,19 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
   async function submitScores(status:'draft'|'submitted') {
     if(!canEnter)return;
     if('error' in preview){setError(preview.error);return;}
+    if(detailed&&'error' in parsedDetail){setError(parsedDetail.error);return;}
+    const extra={selfReflection:{strengths:reflection.strengths.trim(),limitations:reflection.limitations.trim(),solutions:reflection.solutions.trim()},...(detailed&&!('error' in parsedDetail)?{selfDetails:parsedDetail.detail}:{})};
     await safely(async()=>{
       const ref=doc(db,'kpiSchools',schoolCode,'periods',month,'entries',uid);
       if(myEntry) {
         await updateDoc(ref,{
-          selfScores:preview.scores,selfTotal:preview.total,status,updatedAt:serverTimestamp(),
+          ...extra,selfScores:preview.scores,selfTotal:preview.total,status,updatedAt:serverTimestamp(),
           ...(myEntry.status==='returned'?{reviewScores:null,reviewTotal:null,note:'',reviewedBy:''}:{})
         });
       } else {
         await setDoc(ref,{
           uid,name:identity.slice(0,160),team:member?.team||'Ban giám hiệu',
-          selfScores:preview.scores,selfTotal:preview.total,status,
+          ...extra,selfScores:preview.scores,selfTotal:preview.total,status,
           reviewScores:null,reviewTotal:null,note:'',reviewedBy:'',approvedBy:'',
           createdAt:serverTimestamp(),updatedAt:serverTimestamp(),
         });
@@ -311,11 +319,11 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
     if(!isReviewer || !period)return;
     await safely(async()=>{
       const XLSX=await import('xlsx');
-      const headings=['STT','Họ và tên','Tổ','Trạng thái',...criteria.map(item=>item.label),'Tổng tự chấm','Điểm tổ/đơn vị','Người duyệt','Nhận xét'];
+      const headings=['STT','Họ và tên','Tổ','Trạng thái',...criteria.map(item=>item.label),'Tổng tự chấm','Điểm tổ/đơn vị','Người duyệt','Nhận xét',...TEACHER_ITEMS.map(item=>item.id+' '+item.label),'Ưu điểm','Hạn chế','Biện pháp khắc phục'];
       const values=entries.slice().sort((a,b)=>a.name.localeCompare(b.name,'vi')).map((entry,i)=>[
         i+1,kpiCsvSafe(entry.name),kpiCsvSafe(entry.team),STATUS[entry.status],
         ...criteria.map(item=>entry.selfScores[item.key]),entry.selfTotal,entry.reviewTotal??'',
-        entry.reviewedBy,kpiCsvSafe(entry.note),
+        entry.reviewedBy,kpiCsvSafe(entry.note),...TEACHER_ITEMS.map(item=>entry.selfDetails?.[item.id]??''),kpiCsvSafe(entry.selfReflection?.strengths),kpiCsvSafe(entry.selfReflection?.limitations),kpiCsvSafe(entry.selfReflection?.solutions),
       ]);
       const ws=XLSX.utils.aoa_to_sheet([headings,...values]);
       ws['!cols']=headings.map((header,i)=>({wch:i===1?28:i===2?22:i===3?20:i===headings.length-1?35:18}));
@@ -476,17 +484,18 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
         {view==='score' && !period && <div className={box+' mb-4'}>Nhà trường chưa mở kỳ đánh giá tháng này. Bạn có thể xem báo cáo ở tab Tổng quan.</div>}
         {view==='score' && period && <section className={box+' mb-4'}>
           <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-            <div><h3 className="text-lg font-bold">Phiếu tự chấm KPI tháng {month}</h3><p className="text-sm text-slate-500">Chỉ cần nhập điểm vào 6 ô và gửi, không bắt buộc tải minh chứng.</p></div>
+            <div><h3 className="text-lg font-bold">Phiếu tự chấm KPI tháng {month}</h3><p className="text-sm text-slate-500">{detailed?'Chấm đủ 29 tiêu chí thành phần theo phiếu giáo viên; hệ thống tự cộng điểm.':'Nhập điểm từng nhóm theo bộ tiêu chí hiện hành.'}</p></div>
             {myEntry && <span className="rounded-full bg-indigo-50 px-3 py-1 text-sm font-semibold text-indigo-700">{STATUS[myEntry.status]}</span>}
           </div>
-          <div className="grid gap-3 md:grid-cols-2">
+          {detailed?<><TeacherScoreTable values={details} onChange={(id,value)=>setDetails(old=>({...old,[id]:value}))} disabled={!canEnter}/>{myEntry&&!myEntry.selfDetails&&<p className="mt-2 text-sm text-amber-700">Phiếu cũ chỉ lưu điểm nhóm; tổng cũ {myEntry.selfTotal}/100. {canEnter?'Vui lòng nhập lại các tiêu chí chi tiết; hệ thống không tự suy diễn điểm.':'Chưa có điểm chi tiết để hiển thị.'}</p>}</>:<div className="grid gap-3 md:grid-cols-2">
             {criteria.map((item,index)=><label key={item.key} className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
               <div className="min-w-0 flex-1"><span className="text-xs font-semibold text-slate-500">{item.group==='general'?'Tiêu chí chung':'Kết quả nhiệm vụ'} · {index+1}</span><p className="font-medium">{item.label}</p><span className="text-xs text-slate-500">Tối đa {item.max} điểm</span></div>
               <input type="number" step="0.5" min={0} max={item.max} disabled={!canEnter} aria-label={'Điểm '+item.label}
                 className="w-20 rounded-xl border border-slate-300 bg-white p-2 text-center text-lg font-bold disabled:bg-slate-100"
                 value={scores[item.key]} onChange={e=>setScores(old=>({...old,[item.key]:e.target.value}))}/>
             </label>)}
-          </div>
+          </div>}
+          <TeacherReflectionFields value={reflection} onChange={setReflection} disabled={!canEnter}/>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl bg-indigo-50 p-4">
             <div><p className="text-xs font-semibold text-indigo-700">Tổng điểm tự chấm</p>
               <p className="text-3xl font-black text-indigo-900">{'error' in preview?'—':preview.total}<span className="text-base font-normal"> / 100</span></p>
@@ -526,9 +535,12 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
               </td></tr>)}</tbody>
           </table>{!entries.length&&<p className="p-4 text-sm text-slate-500">Chưa có phiếu KPI nào trong tháng này.</p>}</div>
         </section>}
-        {reviewTarget && period && <div className="fixed inset-0 z-[100] overflow-y-auto bg-[#101d36]/65 p-4 backdrop-blur-sm"><div className="mx-auto my-6 max-w-xl rounded-3xl bg-white p-6 shadow-2xl" role="dialog" aria-modal="true" aria-label="Tổ chấm KPI">
+        {reviewTarget && period && <div className="fixed inset-0 z-[100] overflow-y-auto bg-[#101d36]/65 p-4 backdrop-blur-sm"><div className="mx-auto my-6 max-w-5xl rounded-3xl bg-white p-6 shadow-2xl" role="dialog" aria-modal="true" aria-label="Tổ chấm KPI">
           <div className="flex justify-between gap-3"><h3 className="text-xl font-bold">Tổ chấm: {reviewTarget.name}</h3><button className={secondary} onClick={()=>setReviewTarget(null)}>Đóng</button></div>
           <p className="my-3 text-sm text-slate-500">Điểm tự chấm: {reviewTarget.selfTotal}. Người duyệt có thể điều chỉnh nhưng phải ghi lý do khi trả lại.</p>
+          {reviewTarget.selfDetails&&<TeacherScoreTable values={detailInputs(reviewTarget.selfDetails)} review/>}
+          <TeacherReflectionFields value={reviewTarget.selfReflection||emptyReflection()} disabled/>
+          <h4 className="mb-2 mt-5 font-semibold">Điểm tổ chuyên môn theo nhóm</h4>
           <div className="grid gap-2">{period.criteria.map(item=><label className="flex items-center gap-2" key={item.key}><span className="flex-1 text-sm">{item.label} (/{item.max})</span><input type="number" min="0" max={item.max} step="0.5" className={inputClass+' max-w-24'} value={reviewScores[item.key]} onChange={e=>setReviewScores(old=>({...old,[item.key]:e.target.value}))}/></label>)}</div>
           <label className="mt-4 block text-sm font-medium">Nhận xét / yêu cầu làm rõ<textarea className={inputClass+' mt-2'} rows={3} value={reviewNote} onChange={e=>setReviewNote(e.target.value)} maxLength={1500}/></label>
           <div className="mt-4 flex flex-wrap justify-end gap-2"><button className={secondary} disabled={busy || !reviewNote.trim() || reviewTarget.status!=='submitted'} onClick={()=>void review('returned')}>Trả lại bổ sung</button><button className={primary} disabled={busy} onClick={()=>void review('reviewed')}><ShieldCheck size={17}/> Xác nhận điểm tổ</button></div>
