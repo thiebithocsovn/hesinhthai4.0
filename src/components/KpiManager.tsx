@@ -45,6 +45,7 @@ export default function KpiManager({ currentUser, onBack }:Props) {
   const [member,setMember]=useState<KpiMember|null>(null);
   const [members,setMembers]=useState<KpiMember[]>([]);
   const [schoolName,setSchoolName]=useState('');
+  const [newSchoolCode,setNewSchoolCode]=useState('');
   const [showCreate,setShowCreate]=useState(false);
   const [connecting,setConnecting]=useState(false);
   const [connectAttempt,setConnectAttempt]=useState(0);
@@ -94,7 +95,7 @@ export default function KpiManager({ currentUser, onBack }:Props) {
     if(!uid) return;
     let code:string|null=null;
     try{code=localStorage.getItem('edukpi.school.'+uid)||sessionStorage.getItem('edukpi.school.'+uid);}catch{code=sessionStorage.getItem('edukpi.school.'+uid);}
-    if(code && /^[A-Za-z0-9_-]{8,128}$/.test(code)) {
+    if(code && /^[A-Za-z0-9_-]{4,128}$/.test(code)) {
       setConnecting(true);setMemberResolved(false);setSchoolCode(code);setLookupCode(code);
     }
   },[uid]);
@@ -167,7 +168,7 @@ export default function KpiManager({ currentUser, onBack }:Props) {
 
   function connect() {
     const code=lookupCode.trim();
-    if(!/^[A-Za-z0-9_-]{8,128}$/.test(code)){setError('Mã trường không hợp lệ.');return;}
+    if(!/^[A-Za-z0-9_-]{4,128}$/.test(code)){setError('Mã trường không hợp lệ.');return;}
     setView('overview');setError('');setNotice('');
     if(code===schoolCode&&school){return;}
     setSchool(null);setMember(null);setConnecting(true);setMemberResolved(false);setSchoolCode(code);setConnectAttempt(n=>n+1);
@@ -177,12 +178,21 @@ export default function KpiManager({ currentUser, onBack }:Props) {
     try{localStorage.removeItem('edukpi.school.'+uid);sessionStorage.removeItem('edukpi.school.'+uid);}catch{/* storage unavailable */}
   }
   async function createSchool() {
+    const code=newSchoolCode.trim().toUpperCase();
+    if(!/^[A-Z0-9_-]{4,32}$/.test(code)){setError('Mã trường gồm 4–32 ký tự: chữ cái, chữ số, dấu gạch ngang hoặc gạch dưới.');return;}
     if(!schoolName.trim() || schoolName.trim().length>160){setError('Tên trường phải từ 1 đến 160 ký tự.');return;}
     await safely(async()=>{
-      const ref=doc(collection(db,'kpiSchools'));
-      await setDoc(ref,{name:schoolName.trim(),ownerUid:uid,criteria:DEFAULT_KPI_CRITERIA,createdAt:serverTimestamp()});
-      setShowCreate(false);setConnecting(true);setMemberResolved(false);setLookupCode(ref.id);setSchoolCode(ref.id);setView('overview');
-      success('Đã tạo trường. Hãy thêm giáo viên bằng mã UID và mở tháng đánh giá.');
+      const ref=doc(db,'kpiSchools',code);
+      // An existing school's immutable owner and creation timestamp are protected by Firestore rules.
+      // This write must be a new document, never an overwrite or merge of an existing school.
+      try {
+        await setDoc(ref,{name:schoolName.trim(),ownerUid:uid,criteria:DEFAULT_KPI_CRITERIA,createdAt:serverTimestamp()});
+      } catch(err) {
+        if((err as {code?:string})?.code==='permission-denied')throw new Error('Không thể tạo trường: mã có thể đã được sử dụng hoặc tài khoản chưa có quyền. Hãy thử vào trường bằng mã đã có hoặc liên hệ quản trị.');
+        throw err;
+      }
+      setShowCreate(false);setNewSchoolCode('');setConnecting(true);setMemberResolved(false);setLookupCode(ref.id);setSchoolCode(ref.id);setConnectAttempt(n=>n+1);setView('overview');
+      success('Đã tạo trường với mã '+code+'. Hãy phân quyền giáo viên và mở kỳ đánh giá.');
     });
   }
   async function openPeriod() {
@@ -320,17 +330,12 @@ export default function KpiManager({ currentUser, onBack }:Props) {
         <p className="mt-2 text-center text-sm leading-6 text-slate-500">Một cổng truy cập chung cho giáo viên, tổ trưởng và hiệu trưởng. Quyền được xác định tự động theo tài khoản.</p>
         <form className="mt-6" onSubmit={e=>{e.preventDefault();connect();}}>
           <label className="text-sm font-semibold" htmlFor="kpi-school-code">Mã trường</label>
-          <input id="kpi-school-code" className={inputClass+' mt-2'} value={lookupCode} onChange={e=>setLookupCode(e.target.value)} placeholder="Nhập mã do nhà trường cấp"/>
+          <input id="kpi-school-code" className={inputClass+' mt-2'} value={lookupCode} onChange={e=>setLookupCode(e.target.value)} placeholder="Nhập đúng mã do nhà trường cấp" autoComplete="off" spellCheck={false}/>
           <button type="submit" className={primary+' mt-3 w-full'}>Vào EduKPI <ArrowRight size={17}/></button>
         </form>
-        <details className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-3">
-          <summary className="cursor-pointer text-sm font-medium text-slate-600">Thông tin tài khoản / UID</summary>
-          <p className="mt-2 select-all break-all font-mono text-xs">{uid}</p>
-          <button type="button" onClick={()=>copyText(uid,'Đã sao chép UID tài khoản.')} className="mt-2 inline-flex items-center gap-2 text-xs font-semibold text-indigo-700"><Copy size={14}/> Sao chép UID gửi quản trị trường</button>
-        </details>
         <div className="mt-5 border-t border-slate-100 pt-4">
           <button type="button" aria-expanded={showCreate} className="flex w-full items-center justify-between text-sm font-semibold text-slate-600" onClick={()=>setShowCreate(v=>!v)}>Thiết lập trường mới <ChevronDown size={16}/></button>
-          {showCreate&&<div className="mt-4"><p className="mb-3 text-sm text-slate-500">Chỉ khởi tạo khi đơn vị chưa có không gian EduKPI. Không tạo lại trường đã tồn tại.</p><label htmlFor="kpi-school-name" className="text-sm font-medium">Tên trường</label><input id="kpi-school-name" className={inputClass+' mt-1'} value={schoolName} onChange={e=>setSchoolName(e.target.value)} placeholder="Tên đầy đủ của đơn vị"/><button type="button" disabled={busy} className={secondary+' mt-3 w-full'} onClick={()=>void createSchool()}><Plus size={16}/> Khởi tạo không gian trường</button></div>}
+          {showCreate&&<div className="mt-4"><p className="mb-3 text-sm text-slate-500">Chỉ khởi tạo khi đơn vị chưa có không gian EduKPI. Không tạo lại trường đã tồn tại.</p><label htmlFor="kpi-school-name" className="text-sm font-medium">Tên trường</label><input id="kpi-school-name" className={inputClass+' mt-1'} value={schoolName} onChange={e=>setSchoolName(e.target.value)} placeholder="Tên đầy đủ của đơn vị"/><label htmlFor="kpi-new-school-code" className="mt-4 block text-sm font-medium">Mã trường</label><input id="kpi-new-school-code" className={inputClass+' mt-1 font-mono'} value={newSchoolCode} onChange={e=>setNewSchoolCode(e.target.value.toUpperCase())} maxLength={32} autoComplete="off" spellCheck={false} placeholder="Nhập mã trường do đơn vị đặt"/><p className="mt-1.5 text-xs leading-5 text-slate-500">Có thể dùng mã cơ sở giáo dục của Bộ GD&ĐT nếu đã xác minh đúng. Mã tự đặt không được hệ thống xác thực là mã MOET. Mã này dùng chung để vào trường, không thay thế phân quyền.</p><button type="button" disabled={busy||!schoolName.trim()||!/^[A-Z0-9_-]{4,32}$/.test(newSchoolCode.trim())} className={secondary+' mt-3 w-full'} onClick={()=>void createSchool()}><Plus size={16}/> Khởi tạo không gian trường</button></div>}
         </div>
       </section>}
       {uid && school && !connecting && memberResolved && !isMember && <section className={box}>
