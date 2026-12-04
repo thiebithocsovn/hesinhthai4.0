@@ -1,3 +1,4 @@
+import TimetableOldImportPanel from './TimetableOldImportPanel';
 import TimetableEducationPanel, { TimetableEducationCatalogDetails, TimetableTeachingCalendarPanel } from './TimetableEducationPanel';
 import { EDUCATION_PROFILES, educationLevels, entryClockLabel, inferEducationKind, scenarioForTeachingWeek, sessionForPeriod, SESSION_LABELS } from '../lib/timetableEducation';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -617,7 +618,7 @@ export default function SmartTimetable({ onBack, storageKey, initialWorkspace, o
         {activeTab === 'education' && <TimetableEducationPanel key={JSON.stringify(scenario.education || null)} scenario={scenario} onChange={changeScenario} />}
         {activeTab === 'schoolboard' && <TimetableSchoolBoard scenario={scenario} solution={solution} onOpenSchedule={() => navigatePage('schedule')} />}
         {activeTab === 'cover' && <TimetableCoverPanel key={timetableCoverSignature(scenario, solution)} scenario={scenario} solution={solution} storageKey={storageKey} />}
-        {activeTab === 'overview' && <TimetableOverviewPanel scenario={scenario} solution={solution} navigate={navigatePage} onImport={() => excelInputRef.current?.click()} onTemplate={downloadExcelTemplate} />}
+        {activeTab === 'overview' && <><TimetableOldImportPanel scenario={scenario} onAssignmentImport={()=>excelInputRef.current?.click()} onApply={preview=>{cancelOptimizer();setUndoHistory(old=>[...old,{scenario,solution,versions}].slice(-20));setRedoHistory([]);setScenario(preview.scenario);setSolution(preview.solution);setVersions([]);setSelectedEntryId('');setManualSlot(null);navigatePage('agent');setMessage('Đã nhận TKB cũ làm lịch gốc. Hãy khai báo các thay đổi của tuần mới trong Trợ lý thời khóa biểu.');}}/><TimetableOverviewPanel scenario={scenario} solution={solution} navigate={navigatePage} onImport={() => excelInputRef.current?.click()} onTemplate={downloadExcelTemplate} /></>}
         {activeTab === 'catalog' && <><TimetableCatalogPanel key={catalogKind} scenario={scenario} kind={catalogKind} onChange={changeScenario} /><TimetableEducationCatalogDetails scenario={scenario} kind={catalogKind} onChange={changeScenario} />{(catalogKind === 'class' || catalogKind === 'room') && <TimetableResourceDetails scenario={scenario} onChange={changeScenario} />}</>}
         {activeTab === 'grades' && <TimetableGradesPanel scenario={scenario} onChange={changeScenario} />}
         {activeTab === 'homeroom' && <TimetableHomeroomPanel scenario={scenario} onChange={changeScenario} />}
