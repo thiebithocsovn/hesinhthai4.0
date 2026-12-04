@@ -49,7 +49,7 @@ const EDUCATION_MODULES: EducationModuleDefinition[] = [
   {
     id: 'lesson-plan-agent',
     title: 'Xây dựng kế hoạch bài dạy',
-    description: 'Tải Phụ lục III 5512 → AI Agent tự tìm hoặc tải giáo án → tích hợp đúng nội dung → duyệt và xuất Word.',
+    description: 'Chỉ tải Phụ lục III và giáo án cũ (nếu có). AI tự nhận diện bài, tìm học liệu, tích hợp, kiểm định và xuất Word A4.',
     badge: 'AI Agent',
     icon: FileText,
   },
