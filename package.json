@@ -69,11 +69,11 @@
     "test:exam-class-receipts": "node --import tsx scripts/test-exam-class-receipts.ts",
     "test:practical-file-check": "node --import tsx scripts/test-practical-file-check.ts",
     "test:teacher-printing": "node --import tsx scripts/test-teacher-exam-printing.ts",
-    "test:timetable-agent": "node --import tsx scripts/test-timetable-agent.ts && node --import tsx scripts/test-timetable-week12.ts",
+    "test:timetable-agent": "node --import tsx scripts/test-timetable-agent.ts && node --import tsx scripts/test-timetable-week12.ts && node --import tsx scripts/test-timetable-baseline.ts",
     "test:timetable-admin": "node --import tsx scripts/test-timetable-admin.ts",
     "test:timetable-advanced": "node --import tsx scripts/test-timetable-advanced.ts && node --import tsx scripts/test-timetable-publication.ts && npm run test:timetable-education",
     "test:timetable-account-firestore": "node --import tsx scripts/test-timetable-account-firestore.ts",
-    "test:timetable-ui": "node scripts/test-timetable-ui.cjs",
+    "test:timetable-ui": "node scripts/test-timetable-ui.cjs && node scripts/test-timetable-baseline-ui.cjs",
     "test:timetable-education": "node --import tsx scripts/test-timetable-education.ts",
     "test:exam-workspace": "node --import tsx scripts/test-teacher-exam-workspace.ts",
     "test:exam-professional": "node --import tsx scripts/test-exam-professional-workspace.ts"

@@ -193,3 +193,20 @@ export function planTimetableAgentCommand(
     requiresReschedule: true,
   };
 }
+
+/** Interpret each line or reject the whole batch; never silently apply a subset. */
+export function planTimetableAgentBatch(command: string, scenario: TimetableScenario, solution: TimetableSolution | null): ReturnType<typeof planTimetableAgentCommand> {
+  const lines = command.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  if (lines.length <= 1) return planTimetableAgentCommand(lines[0] || '', scenario, solution);
+  let next = scenario;
+  const details: string[] = [];
+  for (const [index, line] of lines.entries()) {
+    const plan = planTimetableAgentCommand(line, next, solution);
+    if (plan.status !== 'ready' || !plan.nextScenario) {
+      return { ...plan, status: 'unsupported', title: `Cần làm rõ ràng buộc dòng ${index + 1}`, details: [line, ...plan.details], nextScenario: undefined };
+    }
+    next = plan.nextScenario;
+    details.push(...plan.details);
+  }
+  return { ...planTimetableAgentCommand(lines[0], scenario, solution), status: 'ready', title: `${lines.length} ràng buộc được nhận diện`, details, nextScenario: next };
+}
