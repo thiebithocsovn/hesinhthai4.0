@@ -32,7 +32,7 @@ export default function TimetableOldImportPanel({scenario,onApply,onAssignmentIm
   const [preview,setPreview]=useState<OldTimetablePreview|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[confirmed,setConfirmed]=useState(false);
   const [tableName,setTableName]=useState(''), [sheetNames,setSheetNames]=useState<string[]>([]);
   const ref=useRef<HTMLInputElement>(null);
-  const [cloudConsent,setCloudConsent]=useState(false),[recognition,setRecognition]=useState<TimetableRecognition|null>(null),[reviewed,setReviewed]=useState(false),[stage,setStage]=useState('');
+  const [recognition,setRecognition]=useState<TimetableRecognition|null>(null),[reviewed,setReviewed]=useState(false),[stage,setStage]=useState('');
   const clear=()=>{setPreview(null);setConfirmed(false);setError('');setRecognition(null);setReviewed(false);};
   const readOfficial=async():Promise<TimetableImportRow[]|undefined>=>{
     if(!official)return undefined;
@@ -67,10 +67,9 @@ export default function TimetableOldImportPanel({scenario,onApply,onAssignmentIm
           return;
         }
       }
-      if(!cloudConsent)throw new Error((localError?localError+' ':'')+'Cần bật đồng ý sử dụng Gemini để nhận diện PDF, ảnh hoặc bảng phức tạp.');
-      setStage('Gemini đang nhận diện từng ô và nguồn…');
+      setStage('AI tự kết nối Gemini và nhận diện tài liệu…');
       const {recognizeTimetable}=await import('../lib/timetableRecognitionAi');
-      let result=await recognizeTimetable(file,scenario,numbering,matrices);
+      let result=await recognizeTimetable(file,scenario,numbering,matrices,setStage);
       const officialRows=await readOfficial();
       if(officialRows)result=completeTeachersFromAssignments(result,officialRows);
       setRecognition(result);setReviewed(false);
@@ -91,11 +90,11 @@ export default function TimetableOldImportPanel({scenario,onApply,onAssignmentIm
       <div className="rounded-xl border border-dashed border-indigo-300 bg-white p-4"><b>Tải thời khóa biểu cũ</b><p>Excel, CSV, Word DOCX, PDF, ảnh PNG/JPG/WebP</p><input ref={ref} type="file" accept=".xlsx,.xls,.csv,.docx,.pdf,.png,.jpg,.jpeg,.webp" disabled={busy} onChange={e=>{setFile(e.target.files?.[0]||null);setSheetNames([]);setTableName('');clear();}} className="mt-3 w-full text-sm"/><button className="tt-button mt-3" type="button" disabled={busy} onClick={()=>void template()}><FileDown size={15}/>Tải mẫu bảng TKB</button></div>
       <div className="rounded-xl border border-slate-200 bg-white p-4"><b>Bảng phân công chuyên môn (nếu có)</b><p>Excel theo mẫu phân công của hệ thống.</p><input type="file" accept=".xlsx,.xls" disabled={busy} onChange={e=>{setOfficial(e.target.files?.[0]||null);clear();}} className="mt-3 w-full text-sm"/><button className="tt-button mt-3" type="button" disabled={busy} onClick={onAssignmentImport}>Chỉ nhập PCCM</button></div>
     </div>
-    <label className="mt-4 flex items-start gap-2 text-sm"><input type="checkbox" disabled={busy} checked={cloudConsent} onChange={e=>{setCloudConsent(e.target.checked);clear();}}/><span>Cho phép gửi nội dung TKB cần nhận diện tới Google Gemini (PDF, ảnh hoặc bảng khó đọc). Chỉ tải tài liệu được phép xử lý, không tải thông tin riêng tư không cần thiết. Excel/Word đúng cấu trúc được đọc tại thiết bị trước.</span></label>
+    <div className="mt-4 rounded-lg border border-indigo-100 bg-white p-3 text-sm text-slate-700"><b>AI kết nối tự động · không cần nhập API key</b><p className="mt-1 text-xs">Khi bấm phân tích, Excel/Word đúng cấu trúc được đọc ngay trên thiết bị; nếu cần nhận diện PDF, ảnh hoặc bảng phức tạp, hệ thống tự gửi phần nội dung cần xử lý đến Google Gemini qua Firebase AI Logic. Chỉ chọn tệp mà bạn được phép gửi để xử lý; không đưa dữ liệu riêng tư không cần thiết vào tệp.</p></div>
     <div className="mt-4 flex flex-wrap gap-3 items-center"><label className="text-sm font-semibold">Cách ghi tiết <select disabled={busy} value={numbering} onChange={e=>{setNumbering(e.target.value as 'absolute'|'session');clear();}} className="ml-2 rounded border px-2 py-2"><option value="absolute">Liên tục cả ngày (1–10)</option><option value="session">Đánh lại từ 1 mỗi buổi</option></select></label>
     {sheetNames.length>1&&<label className="text-sm font-semibold">Bảng <select disabled={busy} value={tableName} onChange={e=>{setTableName(e.target.value);clear();}} className="rounded border p-2"><option value="">Chọn bảng</option>{sheetNames.map(n=><option key={n}>{n}</option>)}</select></label>}
-    <button type="button" className="tt-button primary" disabled={!file||busy} onClick={()=>void analyze()}><Upload size={15}/>{busy?(stage||'Đang kiểm định…'):'Phân tích thời khóa biểu cũ'}</button></div>
-    <p className="mt-2 text-xs">Khung hiện tại: {scenario.daysPerWeek||5} ngày, {scenario.periodsPerDay} tiết/ngày, {scenario.morningPeriods??5} tiết sáng. Chọn đúng loại và cấu hình TKB trước khi nhập. Ô bảng cần ghi rõ Môn · Giáo viên [· Phòng]. PDF/ảnh cần Gemini hoạt động và đồng ý xử lý. Không suy đoán tên GV. Word .doc cũ cần lưu thành .docx.</p>
+    <button type="button" className="tt-button primary" disabled={!file||busy} onClick={()=>void analyze()}><Upload size={15}/>{busy?(stage||'Đang kiểm định…'):'Phân tích TKB tự động bằng AI'}</button></div>
+    <p className="mt-2 text-xs">Khung hiện tại: {scenario.daysPerWeek||5} ngày, {scenario.periodsPerDay} tiết/ngày, {scenario.morningPeriods??5} tiết sáng. Chọn đúng loại và cấu hình TKB trước khi nhập. Ô bảng cần ghi rõ Môn · Giáo viên [· Phòng]. PDF/ảnh được AI xử lý tự động khi dịch vụ khả dụng. Không suy đoán tên GV. Word .doc cũ cần lưu thành .docx.</p>
     {error&&<p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 !text-rose-800">{error}</p>}
     {recognition&&<div className="mt-4 rounded-xl border border-indigo-200 bg-white p-4">
       <h3>Nhận diện AI · đối chiếu tài liệu gốc</h3><p>{recognition.lessons.length} dòng · {recognition.issues.length} vấn đề do AI báo. AI có thể đọc sai hoặc thiếu; kiểm tra đầy đủ trước khi sử dụng.</p>
