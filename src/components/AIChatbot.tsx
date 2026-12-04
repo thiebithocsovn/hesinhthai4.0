@@ -15,6 +15,7 @@ import {
 const TeacherDocumentAssistant = lazy(() => import('./ai/TeacherDocumentAssistant'));
 const SchoolCounselingAssistant = lazy(() => import('./ai/SchoolCounselingAssistant'));
 const StructuredDraftAssistant = lazy(() => import('./ai/StructuredDraftAssistant'));
+const LessonPlanAgent = lazy(() => import('./ai/LessonPlanAgent'));
 
 type AiArea = 'education' | 'counseling';
 type EducationModuleId =
@@ -23,6 +24,7 @@ type EducationModuleId =
   | 'digital-ai'
   | 'inclusive-education'
   | 'integrated'
+  | 'lesson-plan-agent'
   | 'ai-lesson-plan'
   | 'ai-competency-table'
   | 'skkn';
@@ -44,6 +46,13 @@ interface EducationModuleDefinition {
 }
 
 const EDUCATION_MODULES: EducationModuleDefinition[] = [
+  {
+    id: 'lesson-plan-agent',
+    title: 'Xây dựng kế hoạch bài dạy',
+    description: 'Tải Phụ lục III 5512 → AI Agent tự tìm hoặc tải giáo án → tích hợp đúng nội dung → duyệt và xuất Word.',
+    badge: 'AI Agent',
+    icon: FileText,
+  },
   {
     id: 'digital-competency',
     title: 'Tích hợp Năng lực số',
@@ -128,6 +137,7 @@ export default function AIChatbot() {
   const renderEducationModule = () => {
     if (!module) return null;
 
+    if (module.id === 'lesson-plan-agent') return <LessonPlanAgent key={module.id} />;
     if (module.id === 'ai-lesson-plan') return <StructuredDraftAssistant key={module.id} kind="ai-lesson-plan" />;
     if (module.id === 'skkn') return <StructuredDraftAssistant key={module.id} kind="skkn" />;
 
@@ -175,14 +185,14 @@ export default function AIChatbot() {
         ) : selectedModule && module ? (
           <div>
             <button type="button" onClick={() => setSelectedModule(null)} className="mb-4 flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50">
-              <ArrowLeft className="h-4 w-4" />Quay lại 8 công cụ AI giáo dục
+              <ArrowLeft className="h-4 w-4" />Quay lại 9 công cụ AI giáo dục
             </button>
             {renderEducationModule()}
           </div>
         ) : (
           <section className="space-y-4">
             <div className="rounded-2xl border border-indigo-100 bg-indigo-50 p-4">
-              <h2 className="font-bold text-indigo-950">8 công cụ AI giáo dục</h2>
+              <h2 className="font-bold text-indigo-950">9 công cụ AI giáo dục</h2>
               <p className="mt-1 text-sm leading-6 text-indigo-800">
                 Chọn đúng công việc cần làm. Mỗi mô-đun được tải độc lập để giữ tốc độ trang chủ và AI Shell nhẹ.
               </p>
