@@ -39,3 +39,17 @@ export function completeTeachersFromAssignments(recognition:TimetableRecognition
   });
   return {lessons,issues};
 }
+
+/** Classify only connection failures, never malformed model output, without exposing raw API errors. */
+export function timetableAiConnectionFailure(error:unknown):{message:string;retry:boolean}{
+  const e=error&&typeof error==='object'?error as {code?:unknown;message?:unknown;status?:unknown}:{};
+  const detail=(String(e.code??'')+' '+String(e.message??'')).toLowerCase();
+  const status=Number(e.status??0);
+  if(/app.?check|recaptcha|attestation|missing.*token|invalid.*token/.test(detail))return {message:'Dịch vụ AI chưa xác minh được tên miền. Quản trị viên cần kiểm tra Firebase App Check cho website. Giáo viên không cần nhập khóa.',retry:false};
+  if(status===429||/429|quota|resource.exhausted|rate.limit|too many requests/.test(detail))return {message:'Dịch vụ AI đang hết hạn mức. Vui lòng thử lại sau hoặc báo quản trị viên kiểm tra hạn mức Firebase AI Logic.',retry:false};
+  if(status===404||/404|model.*not.found|unsupported.model|not.found.*model/.test(detail))return {message:'Model AI hệ thống chưa khả dụng. Quản trị viên cần kiểm tra cấu hình Gemini; không cần nhập API key.',retry:false};
+  if(status===401||status===403||/401|403|permission.denied|unauthenticated|api.*not.*enabled|service.disabled|api.key/.test(detail))return {message:'Dịch vụ AI chưa được cấp quyền ở cấp hệ thống. Quản trị viên cần kiểm tra Firebase AI Logic và cấu hình bảo mật; giáo viên không cần kết nối hoặc cấp khóa.',retry:false};
+  if(/timeout|hết thời gian/.test(detail))return {message:'AI chưa phản hồi trong thời hạn xử lý. Thử lại với PDF ít trang hơn hoặc ảnh rõ nét. Tệp đang chọn vẫn được giữ.',retry:false};
+  if(status===500||status===502||status===503||status===504||/failed to fetch|network|fetch.error|unavailable|503|502|504/.test(detail))return {message:'Kết nối AI tạm thời gián đoạn. Kiểm tra mạng hoặc thử lại. Tệp đang chọn vẫn được giữ.',retry:true};
+  return {message:'Dịch vụ AI chưa xử lý được yêu cầu. Quản trị viên cần kiểm tra Firebase AI Logic. Tệp đang chọn vẫn được giữ.',retry:false};
+}

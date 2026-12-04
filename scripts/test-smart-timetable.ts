@@ -131,3 +131,12 @@ assert.throws(()=>decodeTimetableRecognition({lessons:[],issues:'không đúng'}
 const pccmMatch={'Lớp':'6A','Môn':'Toán','Giáo viên':'GV A','Tiết/tuần':1};
 assert.equal(completeTeachersFromAssignments(unclearOld,[pccmMatch]).lessons[0].teacher,'GV A');
 assert.equal(completeTeachersFromAssignments(unclearOld,[pccmMatch,{...pccmMatch,'Giáo viên':'GV B'}]).lessons[0].teacher,'');
+
+import {timetableAiConnectionFailure} from '../src/lib/timetableRecognition';
+assert.equal(timetableAiConnectionFailure({status:429}).retry,false);
+assert.equal(timetableAiConnectionFailure({status:403}).retry,false);
+assert.equal(timetableAiConnectionFailure({message:'App Check token invalid'}).retry,false);
+assert.equal(timetableAiConnectionFailure({status:503}).retry,true);
+assert.equal(timetableAiConnectionFailure({message:'Failed to fetch'}).retry,true);
+assert.equal(timetableAiConnectionFailure({message:'Gemini hết thời gian phản hồi.'}).retry,false);
+assert.ok(timetableAiConnectionFailure({status:403}).message.includes('giáo viên không cần'));
