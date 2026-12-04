@@ -116,3 +116,14 @@ assert.throws(()=>parseOldTimetableMatrix([['Thứ','Tiết','6A'],['T2',1,'Toá
 assert.throws(()=>buildOldTimetable([...oldLessons,oldLessons[0]],importBase));
 const longRows=[['Thứ','Tiết','Lớp','Môn','Giáo viên'],['T2',1,'6A','Toán','Nguyễn Văn A'],['T2',1,'6B','Văn','Trần Thị B']];
 assert.equal(parseOldTimetableMatrix(longRows,importBase,'absolute')?.length,2);
+
+import {decodeTimetableRecognition,validateReviewedLessons} from '../src/lib/timetableRecognition';
+const recognizedOld=decodeTimetableRecognition({lessons:[[0,1,'6A','Toán','GV A','','Trang 1, ô 6A']],issues:[]});
+assert.equal(recognizedOld.lessons.length,1);
+validateReviewedLessons(recognizedOld.lessons);
+const unclearOld=decodeTimetableRecognition({lessons:[[0,1,'6A','Toán','','','Trang 1']],issues:[]});
+assert.ok(unclearOld.issues.length);
+assert.throws(()=>validateReviewedLessons(unclearOld.lessons));
+assert.throws(()=>decodeTimetableRecognition({lessons:[[7,1,'6A','Toán','GV A','','Trang 1']],issues:[]}));
+assert.throws(()=>decodeTimetableRecognition({lessons:[['0',1,'6A','Toán','GV A','','Trang 1']],issues:[]}));
+assert.throws(()=>decodeTimetableRecognition({lessons:[],issues:'không đúng'}));

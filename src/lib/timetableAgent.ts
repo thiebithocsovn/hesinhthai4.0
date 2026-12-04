@@ -193,3 +193,17 @@ export function planTimetableAgentCommand(
     requiresReschedule: true,
   };
 }
+
+/** One explicit request per line; reject the whole batch if any line is unsupported. */
+export function planTimetableAgentBatch(command:string,scenario:TimetableScenario,solution:TimetableSolution|null):TimetableAgentProposal{
+  const lines=command.split(/\n|;/).map(s=>s.trim()).filter(Boolean);
+  if(lines.length<=1)return planTimetableAgentCommand(command,scenario,solution);
+  if(lines.length>30)return {status:'unsupported',title:'Tối đa 30 yêu cầu/lần',details:['Tách các yêu cầu thành nhóm nhỏ.'],affectedSlots:[],requiresReschedule:false};
+  let next=scenario;const details:string[]=[],slots:string[]=[];
+  for(const [i,line] of lines.entries()){
+    const proposal=planTimetableAgentCommand(line,next,solution);
+    if(proposal.status!=='ready'||!proposal.nextScenario)return {status:'unsupported',title:'Dòng '+(i+1)+' chưa thể áp dụng',details:[line,...proposal.details,'Chưa áp dụng bất kỳ thay đổi nào.'],affectedSlots:[],requiresReschedule:false};
+    next=proposal.nextScenario;details.push((i+1)+'. '+proposal.title,...proposal.details.filter(x=>!x.includes('Chỉ áp dụng')));slots.push(...proposal.affectedSlots);
+  }
+  return {status:'ready',title:'Áp dụng '+lines.length+' ràng buộc trong một lần xếp lại',details,nextScenario:next,affectedSlots:[...new Set(slots)],requiresReschedule:true};
+}

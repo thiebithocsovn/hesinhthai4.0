@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Bot, CalendarDays, CheckCircle2, LockKeyhole, RefreshCcw, ShieldCheck, WandSparkles } from 'lucide-react';
 import { auditTimetableSolution } from '../lib/smartTimetableAudit';
-import { planTimetableAgentCommand } from '../lib/timetableAgent';
+import { planTimetableAgentBatch } from '../lib/timetableAgent';
 import type { TimetableScenario, TimetableSolution } from '../lib/smartTimetable';
 
 interface Props {
@@ -19,7 +19,7 @@ export default function TimetableAgentPanel({ initialCommand = '', onConsumeInit
   useEffect(() => { if (initialCommand) onConsumeInitialCommand?.(); }, [initialCommand, onConsumeInitialCommand]);
   const [notice, setNotice] = useState('');
   const [showAllErrors, setShowAllErrors] = useState(false);
-  const proposal = useMemo(() => planTimetableAgentCommand(command, scenario, solution), [command, scenario, solution]);
+  const proposal = useMemo(() => planTimetableAgentBatch(command, scenario, solution), [command, scenario, solution]);
   const audit = useMemo(() => auditTimetableSolution(scenario, solution), [scenario, solution]);
   const firstTeacher = scenario.teachers[0]?.name || 'Cô Hương';
   const firstClass = scenario.classes[0]?.name || '6A';
@@ -52,12 +52,13 @@ export default function TimetableAgentPanel({ initialCommand = '', onConsumeInit
           id="timetable-agent-command"
           value={command}
           onChange={event => { setCommand(event.target.value); setNotice(''); }}
-          placeholder="Ví dụ: Cô Hương nghỉ thứ Ba tiết 2"
-          rows={3}
-          maxLength={500}
+          placeholder={'Ví dụ: Giáo viên '+firstTeacher+' nghỉ thứ Ba tiết 2\nLớp '+firstClass+' không học thứ Sáu tiết 5'}
+          rows={5}
+          maxLength={4000}
           className="w-full resize-y rounded-2xl border border-slate-200 bg-white p-4 text-sm leading-6 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
         />
-        <p className="mt-2 text-xs leading-5 text-slate-500">Chỉ diễn giải những lệnh có đối tượng, ngày và phạm vi rõ ràng. Trợ lý không tự sửa lịch, không gửi thông tin giáo viên lên dịch vụ AI bên ngoài.</p>
+        <p className="mt-2 text-xs leading-5 text-slate-500">Mỗi dòng một ràng buộc rõ ràng; tối đa 30 dòng, xem trước toàn bộ và chỉ xếp lại một lần sau khi xác nhận. Nếu một dòng không hỗ trợ thì không áp dụng cả nhóm. Trợ lý không tự sửa lịch, không gửi thông tin giáo viên lên dịch vụ AI bên ngoài.</p>
+        <div className="mt-3 rounded-xl border border-indigo-100 bg-white p-3 text-sm text-slate-700"><b>AI Agent cần biết những gì thay đổi so với lịch gốc?</b><p className="mt-1">Giáo viên nào nghỉ, ngày/buổi/tiết nào? Lớp hay phòng nào không học? Số tiết tối đa hoặc số ngày dạy? Các tiết cố định cần khai báo tại Cấu hình. Nếu không có thay đổi, có thể giữ lịch gốc hoặc chạy xếp lại khi cần.</p></div>
         <div className="mt-4 flex flex-wrap gap-2">
           {examples.map(example => <button key={example} type="button" onClick={() => { setCommand(example); setNotice(''); }} className="rounded-full border border-indigo-200 bg-white px-3 py-2 text-xs font-medium text-indigo-700 hover:bg-indigo-100">{example}</button>)}
         </div>
