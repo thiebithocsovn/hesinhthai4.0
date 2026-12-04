@@ -193,3 +193,25 @@ export function planTimetableAgentCommand(
     requiresReschedule: true,
   };
 }
+
+/** One explicit request per line; reject the whole batch if any line is unsupported. */
+export function planTimetableAgentBatch(command:string,scenario:TimetableScenario,solution:TimetableSolution|null):TimetableAgentProposal{
+  const lines=command.split(/\n|;/).map(s=>s.trim()).filter(Boolean);
+  if(!lines.length)return planTimetableAgentCommand(command,scenario,solution);
+  if(lines.length>30)return {status:'unsupported',title:'Tối đa 30 yêu cầu/lần',details:['Tách các yêu cầu thành nhóm nhỏ.'],affectedSlots:[],requiresReschedule:false};
+  let next=scenario;const details:string[]=[],slots:string[]=[];
+  for(const [i,line] of lines.entries()){
+    const normalized=fold(line);
+    const periodMentions=[...normalized.matchAll(/(?:^| )tiet\s*\d{1,2}(?: |$)/g)];
+    const multiplePeriods=periodMentions.length>1||/(?:^| )tiet\s*\d{1,2}\s+(?:va|den|toi|hoac)\s+\d{1,2}(?: |$)/.test(normalized)||/tiết\s*\d{1,2}\s*[,–-]\s*\d{1,2}/i.test(line);
+    const teacherMatches=next.teachers.filter(t=>{const name=fold(t.name);return name.length>=2&&(' '+normalized+' ').includes(' '+name+' ');});
+    const classMatches=next.classes.filter(t=>{const name=fold(t.name);return name.length>=2&&(' '+normalized+' ').includes(' '+name+' ');});
+    const roomMatches=next.rooms.filter(t=>{const name=fold(t.name);return name.length>=2&&(' '+normalized+' ').includes(' '+name+' ');});
+    if(multiplePeriods||teacherMatches.length>1||classMatches.length>1||roomMatches.length>1)return {status:'unsupported',title:'Dòng '+(i+1)+' có nhiều đối tượng hoặc tiết',details:['Tách thành mỗi dòng một đối tượng, một ngày và một phạm vi. Chưa áp dụng thay đổi nào.'],affectedSlots:[],requiresReschedule:false};
+    const proposal=planTimetableAgentCommand(line,next,solution);
+    if(lines.length===1)return proposal;
+    if(proposal.status!=='ready'||!proposal.nextScenario)return {status:'unsupported',title:'Dòng '+(i+1)+' chưa thể áp dụng',details:[line,...proposal.details,'Chưa áp dụng bất kỳ thay đổi nào.'],affectedSlots:[],requiresReschedule:false};
+    next=proposal.nextScenario;details.push((i+1)+'. '+proposal.title,...proposal.details.filter(x=>!x.includes('Chỉ áp dụng')));slots.push(...proposal.affectedSlots);
+  }
+  return {status:'ready',title:'Áp dụng '+lines.length+' ràng buộc trong một lần xếp lại',details,nextScenario:next,affectedSlots:[...new Set(slots)],requiresReschedule:true};
+}
