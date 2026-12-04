@@ -60,6 +60,7 @@ export function parseOldTimetableMatrix(matrix: Matrix, base: TimetableScenario,
       if(!classroom||!subject||!teacher)fail(i,'Thiếu lớp, môn hoặc giáo viên ở '+source+'.');
       lessons.push({day,period,classroom,subject,teacher,room,source});
     };
+    if(!long && row.some((v,j)=>!isBlank(v)&&![d,p,b].includes(j)&&!classes.some(x=>x.i===j)))fail(i,'Có nội dung ngoài cột lớp được nhận diện.');
     if(long){if([row[c],row[m],row[t]].every(isBlank))continue;push(cleanClass(row[c]),str(row[m]),str(row[t]),r<0?'':str(row[r]),'dòng '+(i+1));}
     else for(const x of classes){
       const raw=str(row[x.i]);if(isBlank(raw))continue;
@@ -77,6 +78,7 @@ export function buildOldTimetable(lessons: OldLesson[], base: TimetableScenario,
   if(!lessons.length)throw new Error('Không tìm thấy tiết học. Cần bảng có Thứ, Tiết, Lớp, Môn và Giáo viên.');
   if(lessons.length>10000)throw new Error('Tệp vượt 10.000 tiết.');
   const slots=new Set<string>(), group=new Map<string,OldLesson[]>();
+  for(const field of ['classroom','subject','teacher','room'] as const){const seen=new Map<string,string>();for(const l of lessons){const value=l[field];if(!value)continue;const normalized=fold(value),prior=seen.get(normalized);if(prior&&nameKey(prior)!==nameKey(value))throw new Error('Tên có dấu/viết tắt không nhất quán: '+prior+' / '+value+'. Hãy chuẩn hóa trước khi nhập.');seen.set(normalized,value);}}
   for(const l of lessons){
     const slot=JSON.stringify([nameKey(l.classroom),l.day,l.period]);if(slots.has(slot))throw new Error('Trùng ô lớp '+l.classroom+' tại '+l.source+'. Không tự gộp tiết.');
     slots.add(slot);

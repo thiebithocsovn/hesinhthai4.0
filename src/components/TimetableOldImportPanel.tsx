@@ -15,10 +15,10 @@ async function readMatrices(file:File):Promise<{name:string;rows:unknown[][]}[]>
     if(doc.getElementsByTagName('parsererror').length)throw new Error('XML Word lỗi.');
     const ns='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
     const children=(node:Element,local:string)=>Array.from(node.children).filter(x=>x.namespaceURI===ns&&x.localName===local);
-    return Array.from(doc.getElementsByTagNameNS(ns,'tbl')).filter(t=>!t.parentElement?.closest('w\\:tbl')).map((table,i)=>({name:'Bảng Word '+(i+1),rows:children(table,'tr').map(tr=>children(tr,'tc').flatMap(tc=>{
+    return Array.from(doc.getElementsByTagNameNS(ns,'tbl')).filter(t=>!Array.from((function*(){for(let p=t.parentElement;p;p=p.parentElement)yield p;})()).some(p=>p.namespaceURI===ns&&p.localName==='tbl')).map((table,i)=>({name:'Bảng Word '+(i+1),rows:children(table,'tr').map(tr=>children(tr,'tc').flatMap(tc=>{
       const span=Number(tc.getElementsByTagNameNS(ns,'gridSpan')[0]?.getAttributeNS(ns,'val')||1);
       if(!Number.isInteger(span)||span<1||span>100)throw new Error('Word có ô gộp bất thường.');
-      const value=children(tc,'p').map(p=>Array.from(p.getElementsByTagNameNS(ns,'t')).map(t=>t.textContent||'').join('')).join('\n').trim();
+      const value=children(tc,'p').map(p=>Array.from(p.getElementsByTagNameNS(ns,'*')).filter(t=>['t','br','cr','tab'].includes(t.localName)).map(t=>t.localName==='t'?t.textContent||'':'\n').join('')).join('\n').trim();
       return [value,...Array.from({length:span-1},()=> '')];
     }))}));
   }
@@ -48,6 +48,7 @@ export default function TimetableOldImportPanel({scenario,onApply,onAssignmentIm
       if(found.length!==1)throw new Error('Không nhận diện được bảng đầy đủ. Chọn bảng hoặc sửa tiêu đề/ô dữ liệu theo mẫu.');
       let rows:TimetableImportRow[]|undefined;
       if(official){
+        if(official.size>15*1024*1024)throw new Error('PCCM tối đa 15 MB.');
         const XLSX=await import('xlsx'),w=XLSX.read(await official.arrayBuffer());
         const s=w.Sheets[w.SheetNames.find(n=>n==='Phan cong')||w.SheetNames[0]];
         rows=XLSX.utils.sheet_to_json<TimetableImportRow>(s,{defval:''});
