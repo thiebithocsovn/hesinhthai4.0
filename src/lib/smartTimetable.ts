@@ -1,3 +1,4 @@
+import { baselineIndex, baselineKey, isBetterTimetable, normalizeBaseline, type TimetableBaselineEntry } from './timetableBaseline.js';
 import { optimizeAdvancedTimetable } from './smartTimetableAdvanced.js';
 import { advancedScenarioIssues, assignmentClassIds, assignmentStudentGroupIds, assignmentTeacherIds, hasAdvancedTimetable } from './smartTimetableResources.js';
 import { classDailyLimit, classPeriodInterval, educationScenarioIssues, scenarioForTeachingWeek, EDUCATION_LEVELS, EDUCATION_PROFILES, type EducationLevel, type TimetableEducation } from './timetableEducation.js';
@@ -110,6 +111,8 @@ export interface TimetableScenario {
   lessonGroups?: TimetableLessonGroup[];
   campusTravelPeriods?: number;
   examRoomPlan?: TimetableExamPlan;
+  /** Soft reference, never a lock. */
+  baseline?: TimetableBaselineEntry[];
   /** Opt-in rules for week 12 only; no change to other teaching weeks. */
   week12RulesEnabled?: boolean;
   /** Teacher substitution for week 12, keyed by original teacher ID. */
@@ -203,6 +206,7 @@ export function normalizeTimetableScenario(input: TimetableScenario): TimetableS
   if (e && (!EDUCATION_PROFILES.some(p => p.id === e.kind) || !Array.isArray(e.levels) || e.levels.length > 6 || e.levels.some(l => !EDUCATION_LEVELS.includes(l)) || !Array.isArray(e.timings) || e.timings.length > 6 || e.timings.some(t => !t || !EDUCATION_LEVELS.includes(t.level) || ['morningStart','afternoonStart','eveningStart'].some(k => typeof t[k] !== 'string')) || typeof e.academicYear !== 'string' || typeof e.term !== 'string' || !Number.isInteger(e.weekCount) || e.weekCount < 1 || e.weekCount > 53 || !Number.isInteger(e.activeWeek) || e.activeWeek < 1 || e.activeWeek > e.weekCount)) throw new Error('Cấu hình cấp/học kỳ trong tệp không hợp lệ.');
   return {
     ...input,
+    ...(input.baseline !== undefined ? { baseline: normalizeBaseline(input.baseline) } : {}),
     daysPerWeek: input.daysPerWeek === 7 ? 7 : input.daysPerWeek === 6 ? 6 : 5,
     periodsPerDay: Math.max(1, Math.min(20, Math.floor(input.periodsPerDay || 7))),
     morningPeriods: Math.max(0, Math.min(input.periodsPerDay || 7, Math.floor(input.morningPeriods ?? Math.min(5, input.periodsPerDay || 7)))),
@@ -452,7 +456,7 @@ function explainUnscheduled(scenario: TimetableScenario, assignment: TeachingAss
   return `Không còn vị trí thỏa toàn bộ ràng buộc${parts.length ? ` (${parts.join('; ')})` : ''}. Hãy mở bớt giờ bận, tăng khung tiết, đổi phòng/GV hoặc nới giới hạn số tiết/ngày.`;
 }
 
-function buildCandidate(rawScenario: TimetableScenario, lockedEntries: ScheduleEntry[], seed: number): TimetableSolution {
+function buildCandidate(rawScenario: TimetableScenario, lockedEntries: ScheduleEntry[], seed: number, reference: ReadonlySet<string>): TimetableSolution {
   const scenario = normalizeTimetableScenario(rawScenario);
   const random = mulberry32(seed);
   const days = activeTimetableDays(scenario).length;
@@ -625,6 +629,7 @@ function buildCandidate(rawScenario: TimetableScenario, lockedEntries: ScheduleE
           subjectId: assignment.subjectId, teacherId: assignment.teacherId, dayIndex, period: period + offset,
           additionalTeacherIds: assignment.additionalTeacherIds, additionalClassIds: assignment.additionalClassIds,
         })));
+        for (let offset = 0; offset < unit.size; offset++) if (reference.has(baselineKey(assignment.id, dayIndex, period + offset))) penalty -= 200;
         penalty += random() * 2.5;
         available.push({ dayIndex, period, penalty });
       }
@@ -688,11 +693,12 @@ export function optimizeTimetable(rawScenario: TimetableScenario, lockedEntries:
   }
   const scenario = scenarioForTeachingWeek(normalizeTimetableScenario(rawScenario));
   const safeIterations = Math.max(1, Math.min(800, Math.floor(iterations)));
-  let best = buildCandidate(scenario, lockedEntries, 1);
+  const reference = baselineIndex(scenario.baseline);
+  let best = buildCandidate(scenario, lockedEntries, 1, reference);
   for (let index = 2; index <= safeIterations; index += 1) {
-    const candidate = buildCandidate(scenario, lockedEntries, index * 104729);
-    if (candidate.score < best.score) best = candidate;
-    if (best.score === 0) break;
+    const candidate = buildCandidate(scenario, lockedEntries, index * 104729, reference);
+    if (isBetterTimetable(candidate, best, reference)) best = candidate;
+    if (!reference.size && best.score === 0) break;
   }
   return best;
 }

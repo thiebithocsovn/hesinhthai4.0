@@ -1,3 +1,4 @@
+import { baselineIndex, baselineKey, isBetterTimetable } from './timetableBaseline.js';
 import { classDailyLimit, classPeriodInterval, entryInterval, entryTimeAtoms, normalBreak, sessionForPeriod, teachingGap, travelMinimum } from './timetableEducation.js';
 import type { ScheduleEntry, TeachingAssignment, TimetableScenario, TimetableSolution } from './smartTimetable.js';
 import { advancedScenarioIssues, assignmentCampus, assignmentClassIds, assignmentStudentCount, assignmentStudentGroupIds, assignmentTeacherIds, classResourceAtoms, timetableMetrics } from './smartTimetableResources.js';
@@ -14,6 +15,7 @@ const randomGenerator = (seed: number) => () => { seed |= 0; seed = seed + 0x6D2
 /** Bounded constraint search for multi-resource lessons. It never reports a proof of optimality/infeasibility. */
 export function optimizeAdvancedTimetable(s: TimetableScenario, lockedEntries: ScheduleEntry[], requestedIterations: number, configurationIssues: string[] = []): TimetableSolution {
   const days = s.daysPerWeek === 7 ? 7 : s.daysPerWeek === 6 ? 6 : 5, morning = s.morningPeriods ?? Math.min(5, s.periodsPerDay);
+  const reference = baselineIndex(s.baseline);
   const issues = [...configurationIssues, ...advancedScenarioIssues(s)];
   const teachers = new Map(s.teachers.map(x => [x.id, x])), classes = new Map(s.classes.map(x => [x.id, x])), rooms = new Map(s.rooms.map(x => [x.id, x]));
   const assignments = new Map(s.assignments.map(x => [x.id, x]));
@@ -177,6 +179,7 @@ export function optimizeAdvancedTimetable(s: TimetableScenario, lockedEntries: S
     let score = random() * 5;
     for (const u of bundle.units) {
       const a = u.assignment, subject = s.subjects.find(x => x.id === a.subjectId);
+      for (let offset = 0; offset < u.size; offset++) if (reference.has(baselineKey(a.id, day, p + offset))) score -= 200;
       if (subject?.preferMorning && p > morning) score += 28;
       if ((subject?.avoidLastPeriod || a.avoidLastPeriod) && p + u.size - 1 === s.periodsPerDay) score += 22;
       if (a.preferredSlots?.length && !a.preferredSlots.some(slot => slot === key(day, p))) score += 8;
@@ -201,7 +204,7 @@ export function optimizeAdvancedTimetable(s: TimetableScenario, lockedEntries: S
       if (available[0]) add(state, makeEntries(bundle, available[0].day, available[0].period));
     }
     const candidate = result(state.entries);
-    if (candidate.score < best.score) best = candidate;
+    if (isBetterTimetable(candidate, best, reference)) best = candidate;
   }
   // A bounded backtracking pass repairs small tightly constrained schools/groups.
   if (best.diagnostics.unscheduled.length && bundles.length <= 65) {

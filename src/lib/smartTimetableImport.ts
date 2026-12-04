@@ -77,6 +77,7 @@ function parseSession(value: unknown): SessionPreference {
 
 function parseDayIndex(raw: string): number | null {
   const normalized = normalizeLookupKey(raw).replace(/\s+/g, '');
+  if (/^[2-7]$/.test(normalized)) return Number(normalized) - 2;
   const direct: Record<string, number> = {
     't2': 0, 'thu2': 0, 'thuhai': 0,
     't3': 1, 'thu3': 1, 'thuba': 1,
@@ -255,3 +256,53 @@ export const TIMETABLE_IMPORT_COLUMNS = [
   'Tiết đôi', 'Buổi', 'Ưu tiên sáng', 'Tránh tiết cuối', 'Tiết cố định', 'Tiết cấm', 'Tiết ưu tiên',
   'Lớp ghép', 'Đồng giảng', 'Nhóm', 'Nhóm ghép', 'Sĩ số', 'Sĩ số nhóm', 'Cơ sở', 'Sức chứa', 'Nhóm song song', 'Nhóm cùng buổi', 'Khối / Khoa', 'Ngành', 'Khóa', 'Tổ hợp', 'Mã học phần', 'Tín chỉ', 'Mã lớp học phần', 'Từ tuần', 'Đến tuần', 'Tuần học',
 ] as const;
+
+export const BASELINE_SHEET = 'TKB goc';
+export const BASELINE_COLUMNS = ['Thứ', 'Tiết', 'Lớp', 'Môn', 'Giáo viên', 'Phòng', 'Nhóm', 'Mã lớp học phần'] as const;
+
+export function importTimetableBaseline(rows: TimetableImportRow[], base: TimetableScenario, assignments?: TimetableImportRow[]): TimetableScenario {
+  if (!rows.length || rows.length > 16000) throw new Error('Sheet TKB gốc phải có từ 1 đến 16.000 dòng tiết.');
+  const parsed = rows.map((row, i) => {
+    const dayIndex = parseDayIndex(text(findColumn(row, ['Thứ', 'Ngày'])));
+    const period = Number(text(findColumn(row, ['Tiết'])));
+    const names = BASELINE_COLUMNS.slice(2).map(label => text(findColumn(row, [label])));
+    if (dayIndex === null || !Number.isInteger(period) || period < 1 || period > 20 || names.slice(0, 3).some(s => !s)) {
+      throw new Error(`TKB gốc, dòng ${i + 2}: cần Thứ (T2–T7 hoặc CN), Tiết, Lớp, Môn và Giáo viên.`);
+    }
+    return { dayIndex, period, names };
+  });
+  const key = (names: string[]) => JSON.stringify(names.map(normalizeLookupKey));
+  const grouped = new Map<string, { names: string[]; total: number; byDay: Map<number, number> }>();
+  const seen = new Set<string>();
+  for (const row of parsed) {
+    const id = key(row.names);
+    const slot = JSON.stringify([row.dayIndex, row.period, assignments ? id : normalizeLookupKey(row.names[0])]);
+    if (seen.has(slot)) throw new Error(`TKB gốc có tiết lặp tại ${row.names[0]}, thứ ${row.dayIndex + 2}, tiết ${row.period}. Nếu học song song, cần phân biệt nhóm và kèm bảng phân công.`);
+    seen.add(slot);
+    const group = grouped.get(id) ?? { names: row.names, total: 0, byDay: new Map<number, number>() };
+    group.total++;
+    group.byDay.set(row.dayIndex, (group.byDay.get(row.dayIndex) ?? 0) + 1);
+    grouped.set(id, group);
+  }
+  const inferredRows = [...grouped.values()].map(group => ({
+    ...Object.fromEntries(BASELINE_COLUMNS.slice(2).map((label, i) => [label, group.names[i]])),
+    'Tiết/tuần': group.total, 'Tối đa/ngày': Math.max(...group.byDay.values()),
+  }));
+  const days = Math.max(base.daysPerWeek ?? 5, ...parsed.map(r => r.dayIndex + 1));
+  const next = scenarioFromAssignmentRows(assignments ?? inferredRows, {
+    ...base, baseline: [], daysPerWeek: days === 7 ? 7 : days === 6 ? 6 : 5,
+    periodsPerDay: Math.max(base.periodsPerDay, ...parsed.map(r => r.period)),
+  });
+  const byName = new Map<string, string[]>();
+  const label = (items: { id: string; name: string }[], id?: string) => items.find(item => item.id === id)?.name ?? '';
+  for (const a of next.assignments) {
+    const id = key([label(next.classes, a.classId), label(next.subjects, a.subjectId), label(next.teachers, a.teacherId), label(next.rooms, a.roomId), label(next.studentGroups || [], a.studentGroupId), a.courseSectionCode ?? '']);
+    byName.set(id, [...(byName.get(id) ?? []), a.id]);
+  }
+  next.baseline = parsed.map((row, index) => {
+    const ids = byName.get(key(row.names));
+    if (ids?.length !== 1) throw new Error(`TKB gốc, dòng ${index + 2}: không ghép được duy nhất ${row.names.slice(0, 3).join(' / ')} với bảng phân công. Kiểm tra tên, phòng, nhóm và mã lớp học phần.`);
+    return { assignmentId: ids[0], dayIndex: row.dayIndex, period: row.period };
+  });
+  return next;
+}
