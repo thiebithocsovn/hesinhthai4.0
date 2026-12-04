@@ -24,3 +24,18 @@ export function validateReviewedLessons(lessons:OldLesson[]):void{
     if(!Number.isInteger(l.day)||l.day<0||l.day>6||!Number.isInteger(l.period)||l.period<1||l.period>20||!l.classroom.trim()||!l.subject.trim()||!l.teacher.trim()||!l.source.trim())throw new Error('Dòng '+(i+1)+' còn thiếu dữ liệu hoặc có ngày/tiết không hợp lệ.');
   }
 }
+
+/** Fill only a blank teacher when the exact class/subject (and stated room) uniquely identifies a PCCM row. */
+export function completeTeachersFromAssignments(recognition:TimetableRecognition,rows:Record<string,unknown>[]):TimetableRecognition{
+  const key=(v:unknown)=>String(v??'').normalize('NFC').trim().replace(/\s+/g,' ').toLocaleLowerCase('vi');
+  const issues=[...recognition.issues];
+  const lessons=recognition.lessons.map((l,i)=>{
+    if(l.teacher||!l.classroom||!l.subject)return l;
+    const matches=rows.filter(r=>key(r['Lớp'])===key(l.classroom)&&key(r['Môn'])===key(l.subject)&&(!l.room||key(r['Phòng'])===key(l.room)));
+    if(matches.length!==1||typeof matches[0]['Giáo viên']!=='string'||!String(matches[0]['Giáo viên']).trim())return l;
+    const teacher=String(matches[0]['Giáo viên']).trim();
+    issues.push('Dòng '+(i+1)+': bổ sung GV '+teacher+' từ đúng một dòng PCCM; cần xác nhận.');
+    return {...l,teacher,source:l.source+' | Đối chiếu PCCM: '+teacher};
+  });
+  return {lessons,issues};
+}

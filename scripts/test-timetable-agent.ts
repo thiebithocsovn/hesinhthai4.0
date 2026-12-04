@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createDefaultTimetableScenario, optimizeTimetable, timetableSlotKey } from '../src/lib/smartTimetable';
-import { planTimetableAgentCommand } from '../src/lib/timetableAgent';
+import { planTimetableAgentCommand, planTimetableAgentBatch } from '../src/lib/timetableAgent';
 import { auditTimetableSolution } from '../src/lib/smartTimetableAudit';
 
 const base = createDefaultTimetableScenario();
@@ -70,3 +70,13 @@ assert.equal(planTimetableAgentCommand('Cô Hương dạy tối đa 3 tiết li�
 assert.equal(planTimetableAgentCommand('Cô Hương dạy tối đa 2 ngày/tuần và tối đa 3 tiết mỗi ngày', base, null).status, 'unsupported');
 assert.equal(JSON.stringify(base), noMutation);
 console.log('Agent limits: daily lessons and weekly teaching days remain distinct; ambiguous combined requests require separate previews.');
+
+const batch=planTimetableAgentBatch('Cô Hương nghỉ thứ Ba tiết 2\nPhòng Tin học bận sáng thứ Tư',base,null);
+assert.equal(batch.status,'ready');
+assert.ok(batch.nextScenario?.teachers.find(t=>t.name==='Cô Hương')?.unavailableSlots?.includes('1:2'));
+assert.ok(batch.nextScenario?.rooms.find(t=>t.name==='Phòng Tin học')?.unavailableSlots?.includes('2:1'));
+assert.equal(JSON.stringify(base),noMutation);
+const invalidBatch=planTimetableAgentBatch('Cô Hương nghỉ thứ Ba tiết 2\nThay tất cả giáo viên',base,null);
+assert.equal(invalidBatch.status,'unsupported');
+assert.equal(invalidBatch.nextScenario,undefined);
+assert.equal(planTimetableAgentBatch('Cô Hương nghỉ thứ Ba tiết 2, 5',base,null).status,'unsupported');

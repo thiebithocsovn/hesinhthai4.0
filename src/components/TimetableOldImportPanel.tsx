@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Upload, FileDown, Bot } from 'lucide-react';
 import { parseOldTimetableMatrix, buildOldTimetable, type OldLesson, type OldTimetablePreview } from '../lib/timetableOldImport';
 import type { TimetableScenario } from '../lib/smartTimetable';
-import { validateReviewedLessons, type TimetableRecognition } from '../lib/timetableRecognition';
+import { completeTeachersFromAssignments, validateReviewedLessons, type TimetableRecognition } from '../lib/timetableRecognition';
 import type { TimetableImportRow } from '../lib/smartTimetableImport';
 
 async function readMatrices(file:File):Promise<{name:string;rows:unknown[][]}[]> {
@@ -70,7 +70,9 @@ export default function TimetableOldImportPanel({scenario,onApply,onAssignmentIm
       if(!cloudConsent)throw new Error((localError?localError+' ':'')+'Cần bật đồng ý sử dụng Gemini để nhận diện PDF, ảnh hoặc bảng phức tạp.');
       setStage('Gemini đang nhận diện từng ô và nguồn…');
       const {recognizeTimetable}=await import('../lib/timetableRecognitionAi');
-      const result=await recognizeTimetable(file,scenario,numbering,matrices);
+      let result=await recognizeTimetable(file,scenario,numbering,matrices);
+      const officialRows=await readOfficial();
+      if(officialRows)result=completeTeachersFromAssignments(result,officialRows);
       setRecognition(result);setReviewed(false);
       if(!result.issues.length){
         try{await prepare(result.lessons);}catch(e){setError(e instanceof Error?e.message:'Cần sửa dữ liệu nhận diện.');}
@@ -78,7 +80,7 @@ export default function TimetableOldImportPanel({scenario,onApply,onAssignmentIm
     }catch(e){setError(e instanceof Error?e.message:'Không đọc được TKB.');}finally{setBusy(false);setStage('');}
   };
   const updateLesson=(i:number,k:keyof OldLesson,value:string)=>{
-    setRecognition(old=>old?{...old,lessons:old.lessons.map((l,j)=>j===i?{...l,[k]:k==='day'||k==='period'?Number(value):value}:l)}:old);
+    setRecognition(old=>old?{...old,lessons:old.lessons.map((l,j)=>j===i?{...l,[k]:k==='day'||k==='period'?(value.trim()?Number(value):NaN):value}:l)}:old);
     setReviewed(false);setPreview(null);setConfirmed(false);setError('');
   };
   const recheck=async()=>{if(!recognition||!reviewed)return;setBusy(true);setPreview(null);setConfirmed(false);setError('');try{await prepare(recognition.lessons);}catch(e){setError(e instanceof Error?e.message:'Dữ liệu chưa hợp lệ.');}finally{setBusy(false);}};
@@ -98,7 +100,7 @@ export default function TimetableOldImportPanel({scenario,onApply,onAssignmentIm
     {recognition&&<div className="mt-4 rounded-xl border border-indigo-200 bg-white p-4">
       <h3>Nhận diện AI · đối chiếu tài liệu gốc</h3><p>{recognition.lessons.length} dòng · {recognition.issues.length} vấn đề do AI báo. AI có thể đọc sai hoặc thiếu; kiểm tra đầy đủ trước khi sử dụng.</p>
       {recognition.issues.map((issue,i)=><p key={i} className="text-xs !text-amber-800">{issue}</p>)}
-      <div className="my-3 max-h-80 overflow-auto"><table className="text-xs"><thead><tr>{['Ngày (0–6)','Tiết','Lớp','Môn','GV','Phòng','Nguồn',''].map((h,i)=><th key={i} className="p-2">{h}</th>)}</tr></thead><tbody>{recognition.lessons.map((l,i)=><tr key={i} className="border-t">{(['day','period','classroom','subject','teacher','room','source'] as const).map(k=><td key={k} className="p-1"><input aria-label={'Dòng '+(i+1)+' '+k} className={'rounded border p-1 '+(k==='day'||k==='period'?'w-16':k==='source'?'w-60':'w-32')} type={k==='day'||k==='period'?'number':'text'} value={l[k]} onChange={e=>updateLesson(i,k,e.target.value)} disabled={busy}/></td>)}<td><button type="button" className="tt-button" disabled={busy} onClick={()=>{setRecognition(old=>old?{...old,lessons:old.lessons.filter((_,j)=>i!==j)}:old);setReviewed(false);setPreview(null);setConfirmed(false);}}>Bỏ dòng</button></td></tr>)}</tbody></table></div>
+      <div className="my-3 max-h-80 overflow-auto"><table className="text-xs"><thead><tr>{['Ngày (0–6)','Tiết','Lớp','Môn','GV','Phòng','Nguồn',''].map((h,i)=><th key={i} className="p-2">{h}</th>)}</tr></thead><tbody>{recognition.lessons.map((l,i)=><tr key={i} className="border-t">{(['day','period','classroom','subject','teacher','room','source'] as const).map(k=><td key={k} className="p-1"><input aria-label={'Dòng '+(i+1)+' '+k} className={'rounded border p-1 '+(k==='day'||k==='period'?'w-16':k==='source'?'w-60':'w-32')} type={k==='day'||k==='period'?'number':'text'} value={typeof l[k]==='number'&&!Number.isFinite(l[k] as number)?'':l[k]} onChange={e=>updateLesson(i,k,e.target.value)} disabled={busy}/></td>)}<td><button type="button" className="tt-button" disabled={busy} onClick={()=>{setRecognition(old=>old?{...old,lessons:old.lessons.filter((_,j)=>i!==j)}:old);setReviewed(false);setPreview(null);setConfirmed(false);}}>Bỏ dòng</button></td></tr>)}</tbody></table></div>
       <button type="button" className="tt-button" disabled={busy} onClick={()=>{setRecognition(old=>old?{...old,lessons:[...old.lessons,{day:0,period:1,classroom:'',subject:'',teacher:'',room:'',source:''}]}:old);setReviewed(false);setPreview(null);setConfirmed(false);}}>Thêm tiết còn thiếu</button>
       <label className="my-3 flex gap-2 text-sm"><input type="checkbox" checked={reviewed} disabled={busy} onChange={e=>setReviewed(e.target.checked)}/>Tôi đã đối chiếu toàn bộ tài liệu, xử lý mọi vấn đề nhận diện và bổ sung các tiết thiếu.</label>
       <button type="button" className="tt-button primary" disabled={!reviewed||busy} onClick={()=>void recheck()}>Kiểm định dữ liệu đã đối chiếu</button>
