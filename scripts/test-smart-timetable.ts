@@ -94,3 +94,9 @@ assert.ok(analyzeTimetableScenario(imported).some(issue => issue.includes('số 
 assert.equal(imported.classes.find(item => item.name === '6A')?.homeroomTeacherId, imported.teachers.find(item => item.name === 'Cô Hương')?.id, 'GVCN import links class and homeroom teacher.');
 
 console.info(`Smart timetable v2: ${first.entries.length} periods scheduled, score ${first.score}, ${first.diagnostics.quality.teacherGaps} teacher gaps.`);
+
+// Baseline-aware reoptimization must keep all placements when a known valid baseline can be reproduced.
+const baselineReoptimized = optimizeTimetable(scenario, [], 220, first.entries);
+const placementKeys = (entries: typeof first.entries) => entries.map(e => [e.assignmentId, e.classId, e.subjectId, e.dayIndex, e.period].join(':')).sort();
+assert.deepEqual(placementKeys(baselineReoptimized.entries), placementKeys(first.entries));
+assertNoResourceCollisions(baselineReoptimized.entries);

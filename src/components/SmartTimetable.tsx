@@ -190,7 +190,6 @@ export default function SmartTimetable({ onBack, storageKey, initialWorkspace, o
   const weeklyScenario = useMemo(() => scenarioForTeachingWeek(scenario), [scenario]);
   const totalRequiredPeriods = weeklyScenario.assignments.reduce((sum, item) => sum + item.periodsPerWeek, 0);
   const unscheduledPeriods = solution?.diagnostics.unscheduled.reduce((sum, item) => sum + item.remaining, 0) || 0;
-  const lockedEntries = solution?.entries.filter(item => item.locked && !item.fixed) || [];
   const constraintAlerts = useMemo(() => collectTimetableConstraintAlerts(scenario), [scenario]);
   const preflight = constraintAlerts.map(alert => alert.message);
 
@@ -249,6 +248,7 @@ export default function SmartTimetable({ onBack, storageKey, initialWorkspace, o
   const changeScenario = (next: TimetableScenario) => {
     setUndoHistory(previous => [...previous, { scenario, solution, versions }].slice(-20));
     setRedoHistory([]);
+    if (solution?.entries.length) setVersions(previous => [solution, ...previous.filter(v => v !== solution)].slice(0, 8));
     setScenario(next);
     resetSolution();
   };
@@ -349,8 +349,11 @@ export default function SmartTimetable({ onBack, storageKey, initialWorkspace, o
     setActiveTab(next.diagnostics.hardConflicts.length || next.diagnostics.unscheduled.length ? 'diagnostics' : 'schedule');
   };
 
-  const runOptimizer = () => {
-    if (preflight.length) { setMessage('Cần xử lý cảnh báo dữ liệu trước khi xếp lịch.'); navigatePage('analysis'); return; }
+  const runOptimizerFor = (target: TimetableScenario, previous: TimetableSolution | null) => {
+    const baselineEntries = previous?.entries || [];
+    const sameWeek = previous?.teachingWeek === target.education?.activeWeek;
+    const lockedEntries = sameWeek ? baselineEntries.filter(item => item.locked && !item.fixed) : [];
+    if (collectTimetableConstraintAlerts(target).length) { setMessage('Cần xử lý cảnh báo dữ liệu trước khi xếp lịch.'); navigatePage('analysis'); return; }
     const generation = ++optimizerGeneration.current;
     setBusy(true);
     setMessage('');
@@ -359,7 +362,7 @@ export default function SmartTimetable({ onBack, storageKey, initialWorkspace, o
     const iterations = trialMode ? 80 : 320;
 
     if (typeof Worker === 'undefined') {
-      window.setTimeout(() => acceptSolution(optimizeTimetable(scenario, lockedEntries, trialMode ? 60 : 140), generation), 20);
+      window.setTimeout(() => acceptSolution(optimizeTimetable(target, lockedEntries, trialMode ? 60 : 140, baselineEntries), generation), 20);
       return;
     }
 
@@ -373,7 +376,7 @@ export default function SmartTimetable({ onBack, storageKey, initialWorkspace, o
         worker.terminate();
         workerRef.current = null;
         setMessage(`${reason} Hệ thống đã chuyển sang bộ tối ưu dự phòng.`);
-        window.setTimeout(() => acceptSolution(optimizeTimetable(scenario, lockedEntries, trialMode ? 60 : 140), generation), 20);
+        window.setTimeout(() => acceptSolution(optimizeTimetable(target, lockedEntries, trialMode ? 60 : 140, baselineEntries), generation), 20);
       };
 
       worker.onmessage = (event: MessageEvent<TimetableWorkerResponse>) => {
@@ -388,11 +391,13 @@ export default function SmartTimetable({ onBack, storageKey, initialWorkspace, o
         acceptSolution(event.data.solution, generation);
       };
       worker.onerror = () => fallback('Không thể chạy bộ tối ưu nền trên thiết bị này.');
-      worker.postMessage({ scenario, lockedEntries, iterations });
+      worker.postMessage({ scenario: target, lockedEntries, iterations, baselineEntries });
     } catch {
-      window.setTimeout(() => acceptSolution(optimizeTimetable(scenario, lockedEntries, trialMode ? 60 : 140), generation), 20);
+      window.setTimeout(() => acceptSolution(optimizeTimetable(target, lockedEntries, trialMode ? 60 : 140, baselineEntries), generation), 20);
     }
   };
+  const runOptimizer = () => runOptimizerFor(scenario, solution || versions[0] || null);
+
 
   const toggleEntryLock = (entry: ScheduleEntry) => {
     if (entry.fixed) return;
@@ -715,7 +720,7 @@ export default function SmartTimetable({ onBack, storageKey, initialWorkspace, o
             busy={busy}
             onApply={nextScenario => {
               changeScenario(nextScenario);
-              setMessage('Đã áp dụng ràng buộc do AI Agent đề xuất. Chưa xếp lại thời khóa biểu.');
+              runOptimizerFor(nextScenario, solution || versions[0] || null);
             }}
             onRunOptimizer={runOptimizer}
           />

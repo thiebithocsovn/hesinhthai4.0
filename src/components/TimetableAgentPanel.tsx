@@ -35,7 +35,7 @@ export default function TimetableAgentPanel({ initialCommand = '', onConsumeInit
   const confirm = () => {
     if (!proposal.nextScenario || proposal.status !== 'ready' || busy) return;
     onApply(proposal.nextScenario);
-    setNotice('Đã cập nhật ràng buộc theo yêu cầu. Thời khóa biểu cũ được giữ trong lịch sử; hãy bấm “Xếp lại” để tạo phương án mới.');
+    setNotice('Đã chuyển ràng buộc sang bộ xếp lại tự động. Hệ thống ưu tiên giữ các tiết cũ và kiểm tra dữ liệu trước khi xếp.');
     setCommand('');
   };
 
@@ -44,7 +44,7 @@ export default function TimetableAgentPanel({ initialCommand = '', onConsumeInit
       <section className="rounded-3xl border border-indigo-200 bg-gradient-to-br from-indigo-50 to-white p-5 md:p-7">
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-600 text-white"><Bot className="h-6 w-6" /></div>
-          <div><h2 className="text-xl font-extrabold text-slate-900">Trợ lý thời khóa biểu</h2><p className="text-sm text-slate-600">Hiểu lệnh tiếng Việt · xem trước · xác nhận · xếp lại</p></div>
+          <div><h2 className="text-xl font-extrabold text-slate-900">Trợ lý thời khóa biểu</h2><p className="text-sm text-slate-600">Hiểu lệnh tiếng Việt · xem trước · xác nhận · tự xếp lại</p></div>
           <span className="ml-auto rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">Hoạt động không cần API key</span>
         </div>
         <label htmlFor="timetable-agent-command" className="mb-2 block text-sm font-bold text-slate-700">Yêu cầu của bạn</label>
@@ -95,7 +95,7 @@ export default function TimetableAgentPanel({ initialCommand = '', onConsumeInit
         </div>
         <div className="rounded-3xl border border-slate-200 bg-white p-5">
           <div className="flex items-center gap-2"><CalendarDays className="h-5 w-5 text-indigo-600" /><h3 className="font-extrabold">Bộ xếp lịch</h3></div>
-          <p className="mt-2 text-sm leading-6 text-slate-500">Bộ giải trình duyệt vẫn hoạt động khi không có mạng. Xếp lại sau khi phê duyệt thay đổi để kiểm tra mọi ràng buộc.</p>
+          <p className="mt-2 text-sm leading-6 text-slate-500">Bộ giải trình duyệt vẫn hoạt động khi không có mạng. Sau khi phê duyệt, hệ thống tự chạy xếp lại và ưu tiên giữ vị trí các tiết cũ.</p>
           <button type="button" onClick={onRunOptimizer} disabled={busy || !scenario.assignments.length} className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-5 py-3 font-bold text-white disabled:opacity-50">
             {busy ? <RefreshCcw className="h-4 w-4 animate-spin" /> : <WandSparkles className="h-4 w-4" />}
             {busy ? 'Đang xếp lịch...' : 'Xếp lại thời khóa biểu'}
