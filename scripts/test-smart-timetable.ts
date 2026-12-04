@@ -107,10 +107,10 @@ const oldGrid=[['Thứ','Buổi','Tiết','6A','6B'],['Thứ Hai','Sáng',1,'To�
 const oldLessons=parseOldTimetableMatrix(oldGrid,importBase,'session')!;
 assert.equal(oldLessons.length,5);
 assert.equal(oldLessons[4].period,6);
-const imported=buildOldTimetable(oldLessons,importBase);
-assert.equal(imported.solution.entries.length,5);
-assert.equal(imported.scenario.assignments.reduce((n,a)=>n+a.periodsPerWeek,0),5);
-assert.equal(imported.solution.diagnostics.hardConflicts.length,0);
+const importedOld=buildOldTimetable(oldLessons,importBase);
+assert.equal(importedOld.solution.entries.length,5);
+assert.equal(importedOld.scenario.assignments.reduce((n,a)=>n+a.periodsPerWeek,0),5);
+assert.equal(importedOld.solution.diagnostics.hardConflicts.length,0);
 assert.throws(()=>parseOldTimetableMatrix(oldGrid,importBase,'absolute'));
 assert.throws(()=>parseOldTimetableMatrix([['Thứ','Tiết','6A'],['T2',1,'Toán']],importBase,'absolute'));
 assert.throws(()=>buildOldTimetable([...oldLessons,oldLessons[0]],importBase));
