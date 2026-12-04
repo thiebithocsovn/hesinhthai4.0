@@ -1,3 +1,4 @@
+import { baselineKey, preferTimetable } from './timetableBaseline.js';
 import { optimizeAdvancedTimetable } from './smartTimetableAdvanced.js';
 import { advancedScenarioIssues, assignmentClassIds, assignmentStudentGroupIds, assignmentTeacherIds, hasAdvancedTimetable } from './smartTimetableResources.js';
 import { classDailyLimit, classPeriodInterval, educationScenarioIssues, scenarioForTeachingWeek, EDUCATION_LEVELS, EDUCATION_PROFILES, type EducationLevel, type TimetableEducation } from './timetableEducation.js';
@@ -452,7 +453,7 @@ function explainUnscheduled(scenario: TimetableScenario, assignment: TeachingAss
   return `Không còn vị trí thỏa toàn bộ ràng buộc${parts.length ? ` (${parts.join('; ')})` : ''}. Hãy mở bớt giờ bận, tăng khung tiết, đổi phòng/GV hoặc nới giới hạn số tiết/ngày.`;
 }
 
-function buildCandidate(rawScenario: TimetableScenario, lockedEntries: ScheduleEntry[], seed: number): TimetableSolution {
+function buildCandidate(rawScenario: TimetableScenario, lockedEntries: ScheduleEntry[], seed: number, baseline: Set<string>): TimetableSolution {
   const scenario = normalizeTimetableScenario(rawScenario);
   const random = mulberry32(seed);
   const days = activeTimetableDays(scenario).length;
@@ -592,6 +593,7 @@ function buildCandidate(rawScenario: TimetableScenario, lockedEntries: ScheduleE
         if (!canOccupyBlock(assignment, dayIndex, period, unit.size)) continue;
         const slots = blockSlots(dayIndex, period, unit.size);
         let penalty = 0;
+        for (let offset = 0; offset < unit.size; offset++) if (baseline.has(baselineKey({ ...assignment, assignmentId: assignment.id, dayIndex, period: period + offset }))) penalty -= 10000;
         const morningEnd = scenario.morningPeriods || Math.min(5, scenario.periodsPerDay);
         if (subject?.preferMorning && period > morningEnd) penalty += 28 + (period - morningEnd) * 5;
         if ((subject?.avoidLastPeriod || assignment.avoidLastPeriod) && period + unit.size - 1 === scenario.periodsPerDay) penalty += 22;
@@ -681,18 +683,19 @@ function buildCandidate(rawScenario: TimetableScenario, lockedEntries: ScheduleE
   };
 }
 
-export function optimizeTimetable(rawScenario: TimetableScenario, lockedEntries: ScheduleEntry[] = [], iterations = 120): TimetableSolution {
+export function optimizeTimetable(rawScenario: TimetableScenario, lockedEntries: ScheduleEntry[] = [], iterations = 120, baselineEntries: ScheduleEntry[] = []): TimetableSolution {
+  const baseline = new Set(baselineEntries.map(baselineKey));
   if (hasAdvancedTimetable(rawScenario)) {
     const normalized = normalizeTimetableScenario(rawScenario);
-    return optimizeAdvancedTimetable(scenarioForTeachingWeek(normalized), lockedEntries, iterations, educationScenarioIssues(normalized));
+    return optimizeAdvancedTimetable(scenarioForTeachingWeek(normalized), lockedEntries, iterations, educationScenarioIssues(normalized), baseline);
   }
   const scenario = scenarioForTeachingWeek(normalizeTimetableScenario(rawScenario));
   const safeIterations = Math.max(1, Math.min(800, Math.floor(iterations)));
-  let best = buildCandidate(scenario, lockedEntries, 1);
+  let best = buildCandidate(scenario, lockedEntries, 1, baseline);
   for (let index = 2; index <= safeIterations; index += 1) {
-    const candidate = buildCandidate(scenario, lockedEntries, index * 104729);
-    if (candidate.score < best.score) best = candidate;
-    if (best.score === 0) break;
+    const candidate = buildCandidate(scenario, lockedEntries, index * 104729, baseline);
+    if (preferTimetable(candidate, best, baseline)) best = candidate;
+    if (!baseline.size && best.score === 0) break;
   }
   return best;
 }

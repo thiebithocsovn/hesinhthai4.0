@@ -1,3 +1,4 @@
+import { baselineKey, preferTimetable } from './timetableBaseline.js';
 import { classDailyLimit, classPeriodInterval, entryInterval, entryTimeAtoms, normalBreak, sessionForPeriod, teachingGap, travelMinimum } from './timetableEducation.js';
 import type { ScheduleEntry, TeachingAssignment, TimetableScenario, TimetableSolution } from './smartTimetable.js';
 import { advancedScenarioIssues, assignmentCampus, assignmentClassIds, assignmentStudentCount, assignmentStudentGroupIds, assignmentTeacherIds, classResourceAtoms, timetableMetrics } from './smartTimetableResources.js';
@@ -12,7 +13,7 @@ const key = (day: number, period: number) => `${day}:${period}`;
 const randomGenerator = (seed: number) => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let n = Math.imul(seed ^ seed >>> 15, 1 | seed); n ^= n + Math.imul(n ^ n >>> 7, 61 | n); return ((n ^ n >>> 14) >>> 0) / 4294967296; };
 
 /** Bounded constraint search for multi-resource lessons. It never reports a proof of optimality/infeasibility. */
-export function optimizeAdvancedTimetable(s: TimetableScenario, lockedEntries: ScheduleEntry[], requestedIterations: number, configurationIssues: string[] = []): TimetableSolution {
+export function optimizeAdvancedTimetable(s: TimetableScenario, lockedEntries: ScheduleEntry[], requestedIterations: number, configurationIssues: string[] = [], baseline: Set<string> = new Set()): TimetableSolution {
   const days = s.daysPerWeek === 7 ? 7 : s.daysPerWeek === 6 ? 6 : 5, morning = s.morningPeriods ?? Math.min(5, s.periodsPerDay);
   const issues = [...configurationIssues, ...advancedScenarioIssues(s)];
   const teachers = new Map(s.teachers.map(x => [x.id, x])), classes = new Map(s.classes.map(x => [x.id, x])), rooms = new Map(s.rooms.map(x => [x.id, x]));
@@ -175,6 +176,7 @@ export function optimizeAdvancedTimetable(s: TimetableScenario, lockedEntries: S
   if (issues.length) return result([]);
   const penalty = (state: State, bundle: Bundle, day: number, p: number, random: () => number) => {
     let score = random() * 5;
+    for (const entry of makeEntries(bundle, day, p)) if (baseline.has(baselineKey(entry))) score -= 10000;
     for (const u of bundle.units) {
       const a = u.assignment, subject = s.subjects.find(x => x.id === a.subjectId);
       if (subject?.preferMorning && p > morning) score += 28;
@@ -201,7 +203,7 @@ export function optimizeAdvancedTimetable(s: TimetableScenario, lockedEntries: S
       if (available[0]) add(state, makeEntries(bundle, available[0].day, available[0].period));
     }
     const candidate = result(state.entries);
-    if (candidate.score < best.score) best = candidate;
+    if (preferTimetable(candidate, best, baseline)) best = candidate;
   }
   // A bounded backtracking pass repairs small tightly constrained schools/groups.
   if (best.diagnostics.unscheduled.length && bundles.length <= 65) {
