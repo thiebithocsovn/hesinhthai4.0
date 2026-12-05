@@ -13,8 +13,8 @@ export const AGENT_ROLES: Record<AgentRole, { name: string; description: string 
 };
 type Profile = { role: AgentRole; example: string; steps: string[]; related: AgentAppId[]; aliases: string[] };
 export const AGENT_PROFILES: Record<AgentContext, Profile> = {
-  desktop: { role: 'coordinator', example: 'Chuẩn bị tiết Toán 8: tạo câu hỏi, tổ chức hoạt động và đánh giá.', steps: ['Xác định mục tiêu, lớp và môn học.', 'Chọn công cụ theo từng bước; kiểm tra và duyệt kết quả trước khi chuyển dữ liệu.', 'Mở ứng dụng bằng nút đề xuất.'], related: ['chatbot', 'question-studio', 'exam-manager', 'smart-timetable'], aliases: [] },
-  administration: { role: 'operations', example: 'Lập kế hoạch rà soát tài khoản giáo viên và phân quyền.', steps: ['Kiểm tra tài khoản và phạm vi được phép quản lý.', 'Lập danh sách thay đổi cần duyệt; không sửa quyền bằng lời nhắc AI.', 'Thực hiện trong màn hình quản trị hiện có.'], related: ['kpi-manager','smart-timetable','chatbot'], aliases: [] },
+  desktop: { role: 'coordinator', example: 'Chuẩn bị tiết Toán 8: tạo câu hỏi, tổ chức hoạt động và đánh giá.', steps: ['Xác định mục tiêu, lớp và môn học.', 'Chọn công cụ theo từng bước; kiểm tra và duyệt kết quả trước khi chuyển dữ liệu.', 'Mở ứng dụng bằng nút đề xuất.'], related: ['chatbot', 'question-studio', 'exam-manager'], aliases: [] },
+  administration: { role: 'operations', example: 'Lập kế hoạch rà soát tài khoản giáo viên và phân quyền.', steps: ['Kiểm tra tài khoản và phạm vi được phép quản lý.', 'Lập danh sách thay đổi cần duyệt; không sửa quyền bằng lời nhắc AI.', 'Thực hiện trong màn hình quản trị hiện có.'], related: ['kpi-manager','chatbot'], aliases: [] },
   'gesture-class': { role: 'teaching', example: 'Gợi ý hoạt động tương tác bằng tay về phân số cho lớp 5.', steps: ['Chọn chủ đề và mức độ.', 'Chuẩn bị câu hỏi, phương án và đáp án; duyệt nội dung.', 'Kiểm tra camera và tổ chức hoạt động trong GestureClass.'], related: ['question-studio','plicker'], aliases: ['gestureclass','cu chi tay'] },
   'question-studio': { role: 'assessment', example: 'Soạn 10 câu hỏi Toán 8 có đáp án và giải thích.', steps: ['Chọn mục tiêu, lớp và dạng câu hỏi.', 'Tạo dự thảo câu hỏi, kiểm tra đáp án và thang điểm.', 'Nhập câu hỏi đã duyệt vào ngân hàng; dùng luồng chuyển đề hiện có.'], related: ['exam-manager','gesture-class'], aliases: ['trac nghiem 10 dang','ngan hang cau hoi','question studio'] },
   'lucky-draw': { role: 'teaching', example: 'Gợi ý cách dùng vòng quay để ôn bài công bằng.', steps: ['Chuẩn bị danh sách hoặc nội dung quay.', 'Đặt quy tắc lượt tham gia công bằng.', 'Chạy vòng quay và kiểm tra kết quả trên ứng dụng.'], related: ['lucky-draw-cards','secret-box'], aliases: ['vong quay','may man'] },
@@ -31,7 +31,7 @@ export const AGENT_PROFILES: Record<AgentContext, Profile> = {
   'pdf-merger': { role: 'documents', example: 'Hướng dẫn tách trang PDF và đặt tên file theo thứ tự.', steps: ['Xác định thứ tự tệp hoặc khoảng trang cần tách.', 'Kiểm tra trang và sao lưu trước khi xử lý.', 'Tách/gộp cục bộ; kiểm tra số trang và tải kết quả.'], related: ['excel-merger','chatbot'], aliases: ['tach pdf','gop pdf','pdf'] },
   'smart-timetable': { role: 'operations', example: 'Kiểm tra ràng buộc và đề xuất cách xử lý xung đột lịch.', steps: ['Mở trợ lý thời khóa biểu với dữ liệu hiện hành.', 'Nhập lệnh rõ giáo viên/lớp, ngày và tiết; kiểm tra bản xem trước.', 'Xác nhận ràng buộc, xếp lại và kiểm toán độc lập trước khi công bố.'], related: ['kpi-manager','chatbot'], aliases: ['thoi khoa bieu','xep lich','tkb'] },
 };
-export const AGENT_APP_IDS: AgentAppId[] = [...ECOSYSTEM_APPLICATIONS.map(app => app.id), 'smart-timetable'];
+export const AGENT_APP_IDS: AgentAppId[] = ECOSYSTEM_APPLICATIONS.map(app => app.id);
 export const agentAppName = (id: AgentContext) => id === 'desktop' ? 'Edu AI Desktop' : id === 'administration' ? 'Quản trị Edu AI' : id === 'smart-timetable' ? 'Thời khóa biểu' : ECOSYSTEM_APPLICATIONS.find(app => app.id === id)?.name || id;
 export function isAgentAppId(value: unknown): value is AgentAppId { return typeof value === 'string' && (AGENT_APP_IDS as string[]).includes(value); }
 export function resolveAgentContext(value: string): AgentContext { return value === 'create-exam' ? 'exam-manager' : value === 'admin' ? 'administration' : isAgentAppId(value) ? value : 'desktop'; }
@@ -39,7 +39,7 @@ const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u
 export function buildAgentPlan(request: string, context: AgentContext, role: AgentRole) {
   const input = ' ' + fold(request) + ' ';
   const matched = AGENT_APP_IDS.filter(id => AGENT_PROFILES[id].aliases.some(alias => input.includes(' ' + alias + ' ')));
-  const targets = [...new Set<AgentAppId>([...matched, ...(isAgentAppId(context) ? [context] : []), ...AGENT_PROFILES[context].related])].slice(0,5);
+  const targets = [...new Set<AgentAppId>([...matched, ...(isAgentAppId(context) ? [context] : []), ...AGENT_PROFILES[context].related])].filter(isAgentAppId).slice(0,5);
   const steps = matched.length ? matched.slice(0,3).flatMap(id => [agentAppName(id) + ': ' + AGENT_PROFILES[id].steps[0]]) : [...AGENT_PROFILES[context].steps];
   return { title: AGENT_ROLES[role].name + ' · Kế hoạch cục bộ', steps, targets, source: 'local' as const };
 }
