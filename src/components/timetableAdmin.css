@@ -15,3 +15,27 @@
 .tt-close-menu{display:none}
 @media(max-width:767px){.tt-close-menu{display:block;position:absolute;top:7px;right:7px;padding:5px;color:#64748b}.tt-sidebar .tt-brand{padding-top:27px}}
 .tt-panel,.tt-table-wrap{min-width:0;max-width:100%}
+
+/* Unified AI-first workspace: calmer hierarchy, comfortable reading, responsive layout. */
+.tt-admin{--tt-blue:#3449a5;background:#f6f8fc;color:#17243a;font-size:14px}
+.tt-brand{padding:22px 16px;color:#273c86}
+.tt-sidebar-search{margin:15px 12px 20px;border-radius:9px}
+.tt-overview-link{font-size:13px;font-weight:600;min-height:43px;padding:11px 12px;margin-bottom:4px;border-radius:8px}
+.tt-nav-item.is-active{background:#e9efff;color:#304bb3}
+.tt-nav-group{border-top:1px solid #edf0f5}
+.tt-content{padding-top:20px}
+.tt-school-banner{background:#fff;color:#1e2c48;border:1px solid #e1e7f1;box-shadow:none;padding:17px 22px;border-radius:13px;margin-bottom:22px;flex-wrap:wrap}
+.tt-school-title>svg{color:#4059b6}.tt-school-title p{color:#687995;letter-spacing:1px}
+.tt-school-title h1{font-size:19px}
+.tt-main-actions{flex-shrink:1}
+.tt-action-export{background:#f8f9fd;border:1px solid #dce3ef;color:#415371}
+.tt-action-run{background:#3449a5;color:#fff}
+.tt-page-heading{margin:0 0 18px}.tt-page-heading h2{font-size:23px;color:#17243a}.tt-page-heading p{font-size:13px;color:#65748a}
+.tt-panel{border-radius:14px;padding:22px;box-shadow:0 2px 10px #20365b05}
+.tt-panel h3{font-size:16px}.tt-panel p{font-size:13px;line-height:1.65}
+.tt-button{border-radius:8px;font-size:13px;padding:10px 14px}.tt-button.primary{background:#3449a5;border-color:#3449a5}
+.tt-table-wrap{border-radius:11px}.tt-table th{font-size:12px}.tt-table td{font-size:12px}
+.tt-admin textarea:focus-visible{outline:2px solid #6478cf;outline-offset:2px}
+.tt-admin input[type=file]{font-size:12px;color:#53617b}
+.tt-admin input[type=file]::file-selector-button{padding:8px 11px;margin-right:8px;border:1px solid #dbe3f3;border-radius:7px;background:#edf2ff;color:#3449a5;cursor:pointer;font-weight:600}
+@media(max-width:767px){.tt-school-banner{padding:15px;gap:12px;margin-bottom:17px}.tt-school-title h1{font-size:17px}.tt-page-heading h2{font-size:19px}.tt-panel{padding:16px}.tt-panel h3{font-size:15px}.tt-main-actions{width:100%}}
