@@ -66,7 +66,7 @@ function name(items: { id: string; name: string }[] | undefined, id: string): st
 export function schoolBoardEntryText(s: TimetableScenario, entry: ScheduleEntry): string {
   return [
     name(s.subjects, entry.subjectId),
-    assignmentTeacherIds(entry).map(id => name(s.teachers, id)).join(' + '),
+    entry.teacherId ? assignmentTeacherIds(entry).map(id => name(s.teachers, id)).join(' + ') : '',
     assignmentStudentGroupIds(entry).map(id => name(s.studentGroups, id)).join(' + '),
     entry.roomId ? name(s.rooms, entry.roomId) : '',
   ].filter(Boolean).join(' · ');

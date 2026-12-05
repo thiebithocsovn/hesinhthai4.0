@@ -84,16 +84,21 @@ export function classPeriodInterval(s: TimetableScenario, level: EducationLevel,
   const start = minuteOfDay(timing[`${session}Start`]) + offset * (timing.periodMinutes + timing.breakMinutes);
   return { start, end: start + timing.periodMinutes };
 }
-export function entryInterval(s: TimetableScenario, e: Pick<ScheduleEntry, 'classId' | 'period'>): LessonInterval {
-  return classPeriodInterval(s, s.classes.find(c => c.id === e.classId)?.level || s.education?.levels[0] || 'THCS', e.period);
+type TimedEntry = Pick<ScheduleEntry, 'classId' | 'period'> & Partial<Pick<ScheduleEntry, 'teacherId' | 'additionalClassIds'>>;
+export function isCommonTimetableEntry(e: TimedEntry): boolean { return e.teacherId === '' && Boolean(e.additionalClassIds?.length); }
+export function entryInterval(s: TimetableScenario, e: TimedEntry): LessonInterval {
+  const primary=classPeriodInterval(s, s.classes.find(c => c.id === e.classId)?.level || s.education?.levels[0] || 'THCS', e.period);
+  if (!isCommonTimetableEntry(e)) return primary;
+  const intervals=[primary,...(e.additionalClassIds||[]).map(id=>classPeriodInterval(s,s.classes.find(c=>c.id===id)?.level || s.education?.levels[0] || 'THCS',e.period))];
+  return {start:Math.min(...intervals.map(x=>x.start)),end:Math.max(...intervals.map(x=>x.end))};
 }
-export function entryClockLabel(s: TimetableScenario, e: Pick<ScheduleEntry, 'classId' | 'period'>): string {
+export function entryClockLabel(s: TimetableScenario, e: TimedEntry): string {
   if (!s.education) return '';
   const { start, end } = entryInterval(s, e);
   return Number.isFinite(start) && Number.isFinite(end) ? `${clockText(start)}–${clockText(end)}` : 'Chưa khai báo giờ';
 }
 /** Reservation atoms are minutes for explicit profiles and ordinal periods for legacy JSON. */
-export function entryTimeAtoms(s: TimetableScenario, e: Pick<ScheduleEntry, 'classId' | 'period'>): number[] {
+export function entryTimeAtoms(s: TimetableScenario, e: TimedEntry): number[] {
   const t = entryInterval(s, e);
   return Number.isFinite(t.start) && Number.isFinite(t.end) && t.start >= 0 && t.end <= (s.education ? 1440 : s.periodsPerDay + 1)
     ? Array.from({ length: Math.max(0, Math.min(240, t.end - t.start)) }, (_, i) => t.start + i) : [];
@@ -102,7 +107,7 @@ export function classDailyLimit(s: TimetableScenario, c: TimetableClass | undefi
   const levelLimit = s.education?.timings.find(t => t.level === c?.level)?.maxPeriodsPerDay;
   return Math.min(c?.maxPeriodsPerDay || Infinity, levelLimit || Infinity) === Infinity ? undefined : Math.min(c?.maxPeriodsPerDay || Infinity, levelLimit || Infinity);
 }
-export function teachingGap(s: TimetableScenario, a: Pick<ScheduleEntry, 'classId' | 'period'>, b: Pick<ScheduleEntry, 'classId' | 'period'>): number {
+export function teachingGap(s: TimetableScenario, a: TimedEntry, b: TimedEntry): number {
   const x = entryInterval(s, a), y = entryInterval(s, b);
   return Math.max(x.start, y.start) - Math.min(x.end, y.end);
 }

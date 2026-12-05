@@ -8,6 +8,8 @@ export interface OldLesson { day: number; period: number; classroom: string; sub
 export interface OldTimetablePreview { scenario: TimetableScenario; solution: TimetableSolution; lessons: OldLesson[]; warnings: string[] }
 const str = (v: unknown) => String(v ?? '').trim();
 const fold = (v: unknown) => str(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+export const isCommonPeriod = (subject: string) => fold(subject) === 'chao co';
+export const isTeacherOptionalPeriod = (subject: string) => ['chao co','tu doc tv','tu doc tieng viet'].includes(fold(subject));
 const nameKey = (v: string) => v.normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('vi');
 const lessonKey = (l: Pick<OldLesson,'classroom'|'subject'|'teacher'|'room'>) => JSON.stringify([l.classroom,l.subject,l.teacher,l.room].map(nameKey));
 const classHeader = (v: unknown) => /^(?:lop )?(?:[1-9]|1[0-2])\s*[a-z][a-z0-9 ]*$/.test(fold(v));
@@ -57,7 +59,8 @@ export function parseOldTimetableMatrix(matrix: Matrix, base: TimetableScenario,
     previousPeriod=period;
     if(b>=0&&session){const expected=period<=morning?'sang':period<=morning+afternoon?'chieu':'toi';if(expected!==session)fail(i,'Tiết không khớp buổi; chọn cách đánh số và khung tiết đúng.');}
     const push=(classroom:string,subject:string,teacher:string,room:string,source:string)=>{
-      if(!classroom||!subject||!teacher)fail(i,'Thiếu lớp, môn hoặc giáo viên ở '+source+'.');
+      if(!classroom||!subject||(!teacher&&!isTeacherOptionalPeriod(subject)))fail(i,'Thiếu lớp, môn hoặc giáo viên ở '+source+'.');
+      if(isCommonPeriod(subject))teacher='';
       lessons.push({day,period,classroom,subject,teacher,room,source});
     };
     if(!long && row.some((v,j)=>!isBlank(v)&&![d,p,b].includes(j)&&!classes.some(x=>x.i===j)))fail(i,'Có nội dung ngoài cột lớp được nhận diện.');
@@ -67,14 +70,15 @@ export function parseOldTimetableMatrix(matrix: Matrix, base: TimetableScenario,
       if(raw.includes('\n\n'))fail(i,'Nhiều tiết/nhóm trong ô '+x.name+'; hãy dùng bảng từng tiết.');
       let parts=raw.split(/\s*·\s*|\r?\n|\s+[-–]\s+/).map(str).filter(Boolean);
       if(parts.length===1){const match=/^(.+?)\s*\(([^()]+)\)$/.exec(raw);if(match)parts=[str(match[1]),str(match[2])];}
-      if(parts.length<2||parts.length>3||parts.some(v=>v.includes('+')))fail(i,'Ô '+x.name+' chưa rõ Môn · Giáo viên [· Phòng]: '+raw);
-      push(x.name,parts[0],parts[1],parts[2]||'',sheet+'!'+(i+1)+' / '+x.name);
+      if((parts.length<2&&!isTeacherOptionalPeriod(parts[0]||''))||parts.length>3||parts.some(v=>v.includes('+')))fail(i,'Ô '+x.name+' chưa rõ Môn · Giáo viên [· Phòng]: '+raw);
+      push(x.name,parts[0],parts[1]||'',parts[2]||'',sheet+'!'+(i+1)+' / '+x.name);
     }
   }
   return lessons;
 }
 
 export function buildOldTimetable(lessons: OldLesson[], base: TimetableScenario, officialRows?: TimetableImportRow[]): OldTimetablePreview {
+  lessons=lessons.map(l=>isCommonPeriod(l.subject)?{...l,teacher:''}:l);
   if(!lessons.length)throw new Error('Không tìm thấy tiết học. Cần bảng có Thứ, Tiết, Lớp, Môn và Giáo viên.');
   if(lessons.length>10000)throw new Error('Tệp vượt 10.000 tiết.');
   const slots=new Set<string>(), group=new Map<string,OldLesson[]>();
@@ -108,6 +112,29 @@ export function buildOldTimetable(lessons: OldLesson[], base: TimetableScenario,
     if(i>=a.periodsPerWeek)throw new Error('TKB cũ có nhiều tiết hơn PCCM: '+l.classroom+' / '+l.subject+'.');
     const id='baseline-'+entries.length;
     entries.push({id,assignmentId:a.id,classId:a.classId,teacherId:a.teacherId,subjectId:a.subjectId,roomId:a.roomId,dayIndex:l.day,period:l.period,blockId:id,meetingIndex:i});
+  }
+  // A school-wide assembly occupies all imported classes and all real teachers once.
+  // Do not infer other common subjects from identical lesson names.
+  const commonAssignments=scenario.assignments.filter(a=>isCommonPeriod(name(scenario.subjects,a.subjectId)));
+  if(commonAssignments.length){
+    const commonIds=new Set(commonAssignments.map(a=>a.id));
+    const grouped=new Map<string,ScheduleEntry[]>();
+    for(const e of entries.filter(e=>commonIds.has(e.assignmentId))){const key=`${e.dayIndex}:${e.period}`;grouped.set(key,[...(grouped.get(key)||[]),e]);}
+    if(commonAssignments.some(a=>(counts.get(a.id)||0)!==a.periodsPerWeek))throw new Error('PCCM Chào cờ chưa khớp lịch gốc.');
+    for(const [key,items] of grouped){
+      const first=items[0];
+      if(entries.some(e=>!commonIds.has(e.assignmentId)&&e.dayIndex===first.dayIndex&&e.period===first.period))throw new Error('Chào cờ toàn trường trùng tiết khác tại '+key+'.');
+      if(items.some(e=>e.subjectId!==first.subjectId||e.roomId!==first.roomId))throw new Error('Chào cờ có môn/phòng không thống nhất tại '+key+'.');
+    }
+    scenario={...scenario,assignments:scenario.assignments.filter(a=>!commonIds.has(a.id))};
+    for(let i=entries.length-1;i>=0;i--)if(commonIds.has(entries[i].assignmentId))entries.splice(i,1);
+    for(const [key,items] of grouped){
+      const first=items[0], source=commonAssignments.find(a=>a.id===first.assignmentId)!;
+      const id='common-'+key, additionalClassIds=scenario.classes.filter(c=>c.id!==first.classId).map(c=>c.id), additionalTeacherIds=scenario.teachers.map(t=>t.id);
+      scenario.assignments.push({...source,id,teacherId:'',periodsPerWeek:1,maxPerDay:1,blockSize:1,fixedStartSlots:[key],additionalClassIds,additionalTeacherIds});
+      entries.push({...first,id,assignmentId:id,teacherId:'',blockId:id,meetingIndex:0,locked:true,additionalClassIds,additionalTeacherIds});
+      counts.set(id,1);
+    }
   }
   if(scenario.classes.some(c=>scenario.education&&!scenario.education.levels.includes(c.level)))throw new Error('Có lớp ngoài cấp đã chọn; hãy chọn đúng loại TKB (ví dụ Tiểu học + THCS).');
   for(const items of [scenario.classes,scenario.teachers,scenario.subjects,scenario.rooms])if(new Set(items.map(x=>x.id)).size!==items.length)throw new Error('Tên đối tượng tạo mã trùng; cần phân biệt rõ trong tệp.');

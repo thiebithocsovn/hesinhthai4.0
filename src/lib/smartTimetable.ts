@@ -357,7 +357,7 @@ export function analyzeTimetableScenario(rawScenario: TimetableScenario): string
 
   for (const assignment of scenario.assignments) {
     if (!classIds.has(assignment.classId)) issues.push(`Phân công ${assignment.id} tham chiếu lớp không tồn tại: ${assignment.classId}.`);
-    if (!teacherIds.has(assignment.teacherId)) issues.push(`Phân công ${assignment.id} tham chiếu giáo viên không tồn tại: ${assignment.teacherId}.`);
+    if (assignment.teacherId && !teacherIds.has(assignment.teacherId)) issues.push(`Phân công ${assignment.id} tham chiếu giáo viên không tồn tại: ${assignment.teacherId}.`);
     if (!subjectIds.has(assignment.subjectId)) issues.push(`Phân công ${assignment.id} tham chiếu môn không tồn tại: ${assignment.subjectId}.`);
     if (assignment.roomId && !roomIds.has(assignment.roomId)) issues.push(`Phân công ${assignment.id} tham chiếu phòng không tồn tại: ${assignment.roomId}.`);
     if ((assignment.blockSize || 1) > (assignment.maxPerDay || 1)) issues.push(`Phân công ${assignment.id}: tiết đôi/block lớn hơn giới hạn tối đa trong ngày.`);

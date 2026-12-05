@@ -140,3 +140,35 @@ assert.equal(timetableAiConnectionFailure({status:503}).retry,true);
 assert.equal(timetableAiConnectionFailure({message:'Failed to fetch'}).retry,true);
 assert.equal(timetableAiConnectionFailure({message:'Gemini hết thời gian phản hồi.'}).retry,false);
 assert.ok(timetableAiConnectionFailure({status:403}).message.includes('giáo viên không cần'));
+
+ 
+// Shared assembly is one real event, not multiple teacher collisions.
+// Self-reading preserves the source teacher or the explicitly empty field.
+import {assignmentTeacherIds,assignmentClassIds} from '../src/lib/smartTimetableResources';
+import {schoolBoardEntryText} from '../src/lib/timetableSchoolBoard';
+import {auditTimetableSolution as auditSharedPeriods} from '../src/lib/smartTimetableAudit';
+const sharedGrid=[['Thứ','Tiết','6A','6B','6C'],
+  ['T2',1,'Chào cờ','Chào cờ','Chào cờ'],
+  ['',2,'Tự đọc TV','Tự đọc TV · Thao','Tự đọc TV'],
+  ['',3,'Toán · GV A','Văn · GV B','']];
+const sharedLessons=parseOldTimetableMatrix(sharedGrid,importBase,'absolute')!;
+const shared=buildOldTimetable(sharedLessons,importBase);
+const assembly=shared.solution.entries.find(e=>e.assignmentId.startsWith('common-'))!;
+assert.ok(assembly);
+assert.equal(assembly.teacherId,'');
+assert.equal(assignmentClassIds(assembly).length,3);
+assert.equal(assignmentTeacherIds(assembly).length,3);
+assert.equal(schoolBoardEntryText(shared.scenario,assembly),'Chào cờ');
+assert.equal(shared.solution.entries.filter(e=>e.period===1).length,1);
+const reading=shared.solution.entries.filter(e=>e.period===2);
+assert.equal(reading.filter(e=>!e.teacherId).length,2);
+assert.equal(reading.filter(e=>assignmentTeacherIds(e).length===1).length,1);
+assert.equal(shared.scenario.teachers.length,3);
+assert.equal(shared.solution.diagnostics.hardConflicts.length,0);
+const rearranged=optimizeTimetable(shared.scenario,[],30,shared.solution.entries);
+assert.ok(auditSharedPeriods(shared.scenario,rearranged).complete);
+assert.ok(auditSharedPeriods(shared.scenario,rearranged).valid);
+assert.ok(rearranged.entries.some(e=>e.assignmentId===assembly.assignmentId&&e.dayIndex===0&&e.period===1));
+const sharedRecognized=decodeTimetableRecognition({lessons:[[0,1,'6A','Chào cờ','','','Trang 1'],[0,2,'6A','Tự đọc TV','','','Trang 1']],issues:[]});
+assert.equal(sharedRecognized.issues.length,0);
+validateReviewedLessons(sharedRecognized.lessons);

@@ -3,7 +3,7 @@ import type { ScheduleEntry, TeachingAssignment, TimetableScenario } from './sma
 
 type Participants = Pick<TeachingAssignment, 'classId' | 'teacherId' | 'additionalClassIds' | 'additionalTeacherIds' | 'studentGroupId' | 'additionalStudentGroupIds'>;
 export const assignmentClassIds = (item: Participants): string[] => [...new Set([item.classId, ...(item.additionalClassIds || [])])];
-export const assignmentTeacherIds = (item: Participants): string[] => [...new Set([item.teacherId, ...(item.additionalTeacherIds || [])])];
+export const assignmentTeacherIds = (item: Participants): string[] => [...new Set([item.teacherId, ...(item.additionalTeacherIds || [])].filter(Boolean))];
 export const assignmentStudentGroupIds = (item: Pick<Participants, 'studentGroupId' | 'additionalStudentGroupIds'>): string[] => [...new Set([...(item.studentGroupId ? [item.studentGroupId] : []), ...(item.additionalStudentGroupIds || [])])];
 export function classResourceAtoms(scenario: TimetableScenario, item: Participants): string[] {
   const selected = assignmentStudentGroupIds(item);
@@ -23,7 +23,7 @@ export function assignmentStudentCount(scenario: TimetableScenario, item: Partic
   return assignmentClassIds(item).reduce((sum, id) => sum + (scenario.classes.find(value => value.id === id)?.studentCount || 0), 0);
 }
 export function hasAdvancedTimetable(s: TimetableScenario): boolean {
-  return Boolean(s.education || s.morningPeriods === 0 || s.daysPerWeek === 7 || s.afternoonPeriods !== undefined || s.assignments.some(a => a.session === 'evening' || a.startWeek !== undefined || a.endWeek !== undefined || a.weekPattern === 'odd' || a.weekPattern === 'even') || s.studentGroups?.length || s.lessonGroups?.length || s.campuses?.length || s.subjects.some(x => x.maxConcurrentClasses) || s.teachers.some(x => x.maxTeachingDays) || s.assignments.some(x => x.additionalClassIds?.length || x.additionalTeacherIds?.length || x.studentGroupId || x.additionalStudentGroupIds?.length || x.campusId) || s.rooms.some(x => x.capacity));
+  return Boolean(s.education || s.morningPeriods === 0 || s.daysPerWeek === 7 || s.afternoonPeriods !== undefined || s.assignments.some(a => a.session === 'evening' || a.startWeek !== undefined || a.endWeek !== undefined || a.weekPattern === 'odd' || a.weekPattern === 'even') || s.studentGroups?.length || s.lessonGroups?.length || s.campuses?.length || s.subjects.some(x => x.maxConcurrentClasses) || s.teachers.some(x => x.maxTeachingDays) || s.assignments.some(x => !x.teacherId || x.additionalClassIds?.length || x.additionalTeacherIds?.length || x.studentGroupId || x.additionalStudentGroupIds?.length || x.campusId) || s.rooms.some(x => x.capacity));
 }
 export function advancedScenarioIssues(s: TimetableScenario): string[] {
   const issues: string[] = [];

@@ -1,4 +1,4 @@
-import { classDailyLimit, classPeriodInterval, educationScenarioIssues, entryInterval, entryTimeAtoms, normalBreak, scenarioForTeachingWeek, sessionForPeriod, teachingGap, travelMinimum } from './timetableEducation.js';
+import { isCommonTimetableEntry, classDailyLimit, classPeriodInterval, educationScenarioIssues, entryInterval, entryTimeAtoms, normalBreak, scenarioForTeachingWeek, sessionForPeriod, teachingGap, travelMinimum } from './timetableEducation.js';
 import {
   activeTimetableDays,
   normalizeTimetableScenario,
@@ -73,7 +73,7 @@ export function auditTimetableSolution(raw: TimetableScenario, solution: Timetab
     if (assignmentClassIds(assignment).some(id => !classes.has(id)) || assignmentTeacherIds(assignment).some(id => !teachers.has(id))) errors.push('Phân công ' + assignment.id + ' tham chiếu lớp/giáo viên không tồn tại.');
     const selectedGroups = assignmentStudentGroupIds(assignment), owners = new Set(selectedGroups.map(id => scenario.studentGroups?.find(g => g.id === id)?.classId));
     if (selectedGroups.length && (owners.has(undefined) || assignmentClassIds(assignment).some(id => !owners.has(id)) || [...owners].some(id => !assignmentClassIds(assignment).includes(id!)))) errors.push('Nhóm học không thuộc đúng các lớp: ' + assignment.id + '.');
-    if (!classes.has(entry.classId) || !teachers.has(entry.teacherId) || (entry.roomId && !rooms.has(entry.roomId))) {
+    if (!classes.has(entry.classId) || (entry.teacherId && !teachers.has(entry.teacherId)) || (entry.roomId && !rooms.has(entry.roomId))) {
       errors.push('Tiết ' + entry.id + ' tham chiếu tài nguyên không tồn tại.');
     }
     if (!Number.isInteger(entry.dayIndex) || entry.dayIndex < 0 || entry.dayIndex >= days ||
@@ -85,7 +85,7 @@ export function auditTimetableSolution(raw: TimetableScenario, solution: Timetab
     if (!entryTimeAtoms(scenario, entry).length) errors.push('Khung giờ không hợp lệ: ' + entry.id + '.');
     for (const id of assignmentClassIds(assignment)) {
       const level = classes.get(id)?.level;
-      if (level) { const other = classPeriodInterval(scenario, level, entry.period); if (other.start !== time.start || other.end !== time.end) errors.push('Lớp ghép khác giờ thực tế: ' + entry.id + '.'); }
+      if (level) { const other = classPeriodInterval(scenario, level, entry.period); if (other.start !== time.start || (!isCommonTimetableEntry(entry) && other.end !== time.end)) errors.push('Lớp ghép khác giờ thực tế: ' + entry.id + '.'); }
     }
     const slot = timetableSlotKey(entry.dayIndex, entry.period);
     for (const id of classResourceAtoms(scenario, assignment)) reserve('lớp', id, entry);

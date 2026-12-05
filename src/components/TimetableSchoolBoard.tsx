@@ -163,7 +163,7 @@ export default function TimetableSchoolBoard({ scenario: s, solution, onOpenSche
                 {(row.cells.get(c.id) || []).map(entry => <div key={entry.id} className={`my-0.5 rounded-md p-2 text-xs leading-5 ${entry.fixed ? 'bg-amber-100' : row.session === 'afternoon' ? 'bg-orange-100' : c.level === 'Tiểu học' ? 'bg-emerald-50' : 'bg-indigo-50'}`}>
                   <b className="block">{names.subjects.get(entry.subjectId) || entry.subjectId}</b>
                   {s.education && <span className="block text-[10px] text-blue-800">{entryClockLabel(s, entry)}</span>}
-                  <span className="block text-slate-600">{assignmentTeacherIds(entry).map(id => names.teachers.get(id) || id).join(' + ')}</span>
+                  <span className="block text-slate-600">{entry.teacherId ? assignmentTeacherIds(entry).map(id => names.teachers.get(id) || id).join(' + ') : ''}</span>
                   {assignmentStudentGroupIds(entry).length > 0 && <span className="block text-slate-600">{assignmentStudentGroupIds(entry).map(id => names.groups.get(id) || id).join(' + ')}</span>}
                   {entry.roomId && <span className="block text-slate-500">{names.rooms.get(entry.roomId) || entry.roomId}</span>}
                 </div>)}

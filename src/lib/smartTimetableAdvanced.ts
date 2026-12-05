@@ -1,5 +1,5 @@
 import { baselineKey, preferTimetable } from './timetableBaseline.js';
-import { classDailyLimit, classPeriodInterval, entryInterval, entryTimeAtoms, normalBreak, sessionForPeriod, teachingGap, travelMinimum } from './timetableEducation.js';
+import { isCommonTimetableEntry, classDailyLimit, classPeriodInterval, entryInterval, entryTimeAtoms, normalBreak, sessionForPeriod, teachingGap, travelMinimum } from './timetableEducation.js';
 import type { ScheduleEntry, TeachingAssignment, TimetableScenario, TimetableSolution } from './smartTimetable.js';
 import { advancedScenarioIssues, assignmentCampus, assignmentClassIds, assignmentStudentCount, assignmentStudentGroupIds, assignmentTeacherIds, classResourceAtoms, timetableMetrics } from './smartTimetableResources.js';
 
@@ -22,7 +22,7 @@ export function optimizeAdvancedTimetable(s: TimetableScenario, lockedEntries: S
   const parallelGroups = (s.lessonGroups || []).filter(g => g.kind === 'parallel');
   const units: Unit[] = [];
   for (const a of s.assignments) {
-    if (!classes.has(a.classId) || !teachers.has(a.teacherId) || !s.subjects.some(x => x.id === a.subjectId) || (a.roomId && !rooms.has(a.roomId))) { issues.push(`Phân công ${a.id} thiếu tài nguyên.`); continue; }
+    if (!classes.has(a.classId) || (a.teacherId && !teachers.has(a.teacherId)) || !s.subjects.some(x => x.id === a.subjectId) || (a.roomId && !rooms.has(a.roomId))) { issues.push(`Phân công ${a.id} thiếu tài nguyên.`); continue; }
     const size = a.blockSize || 1;
     for (let remaining = a.periodsPerWeek, index = 0; remaining > 0; index++) {
       const unit: Unit = { assignment: a, index, size: Math.min(size, remaining), parallel: parallelGroups.find(g => g.assignmentIds.includes(a.id))?.id };
@@ -108,7 +108,7 @@ export function optimizeAdvancedTimetable(s: TimetableScenario, lockedEntries: S
         const level = classes.get(id)?.level;
         if (!level) return false;
         const other = classPeriodInterval(s, level, e.period);
-        if (other.start !== time.start || other.end !== time.end) return false;
+        if (other.start !== time.start || (!isCommonTimetableEntry(e) && other.end !== time.end)) return false;
       }
       for (const r of resources(e)) {
         for (const atom of atoms) {
