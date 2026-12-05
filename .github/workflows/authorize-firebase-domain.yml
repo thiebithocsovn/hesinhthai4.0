@@ -32,7 +32,7 @@ jobs:
       - name: Install Google OAuth library
         run: python -m pip install --disable-pip-version-check 'google-auth>=2.30,<3'
 
-      - name: Preserve existing domains and authorize GitHub Pages
+      - name: Preserve existing domains and authorize Edu AI production domain
         env:
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
         shell: bash
@@ -43,7 +43,7 @@ jobs:
           from google.auth.transport.requests import Request
 
           project = 'gen-lang-client-0870957273'
-          domain = 'thiebithocsovn.github.io'
+          domain = 'hesinhthaiedu.vercel.app'
           credentials_data = json.loads(os.environ['FIREBASE_SERVICE_ACCOUNT_JSON'])
           if credentials_data.get('type') != 'service_account' or credentials_data.get('project_id') != project:
               raise RuntimeError('Firebase service account must belong to the configured Firebase project.')
