@@ -34,6 +34,7 @@ jobs:
               raise RuntimeError('Incorrect service account project')
           creds = service_account.Credentials.from_service_account_info(info, scopes=['https://www.googleapis.com/auth/cloud-platform'])
           creds.refresh(Request())
+          print('APP_CHECK_SERVICE_ACCOUNT='+str(info.get('client_email','')))
           def api(method, url, body=None, missing=False):
               req = urllib.request.Request(url, data=None if body is None else json.dumps(body).encode(), method=method, headers={'Authorization': 'Bearer '+creds.token, 'Content-Type':'application/json'})
               try:
@@ -46,6 +47,11 @@ jobs:
                       status = json.loads(err.read()).get('error', {})
                       reasons = [d.get('reason','') for d in status.get('details',[]) if isinstance(d,dict)]
                       print('Google API error:', err.code, status.get('status',''), ','.join(reasons))
+                      for detail in status.get('details',[]):
+                          if isinstance(detail,dict):
+                              perm = detail.get('metadata',{}).get('permission','')
+                              if isinstance(perm,str) and re.fullmatch(r'[A-Za-z0-9_.]+',perm):
+                                  print('APP_CHECK_REQUIRED_PERMISSION='+perm)
                   except Exception:
                       pass
                   raise RuntimeError(f'{method} {url.split("/")[2]} HTTP {err.code}; check IAM and API enablement.') from None
@@ -54,6 +60,9 @@ jobs:
           config = api('GET',config_url,missing=True)
           site_key = config.get('siteKey','')
           registered = bool(site_key)
+          print('APP_CHECK_ENTERPRISE_REGISTERED='+str(registered))
+          if registered and re.fullmatch(r'[A-Za-z0-9_-]{20,100}',site_key):
+              print('APP_CHECK_REGISTERED_PUBLIC_KEY='+site_key)
           if registered:
               if not re.fullmatch(r'[A-Za-z0-9_-]{20,100}',site_key):
                   raise RuntimeError('Unexpected public key format')
