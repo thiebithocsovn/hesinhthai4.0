@@ -34,6 +34,19 @@ export default function TimetableSchoolBoard({ scenario: s, solution, onOpenSche
   }), [s]);
   const grades = (s.grades || []).filter(g => level === 'all' || g.level === level);
   const lessonWeek = solution?.teachingWeek ?? s.education?.activeWeek;
+  const morningPeriods = s.morningPeriods ?? Math.min(5, s.periodsPerDay);
+  const afternoonPeriods = s.afternoonPeriods ?? s.periodsPerDay - morningPeriods;
+  const periodInSession = (row: { period: number; session: string }) =>
+    row.period - (row.session === 'morning' ? 0 : row.session === 'afternoon' ? morningPeriods : morningPeriods + afternoonPeriods);
+  const dayGroups = useMemo(() => {
+    const groups = new Map<number, NonNullable<typeof board>['rows']>();
+    for (const row of board?.rows || []) {
+      const group = groups.get(row.dayIndex) || [];
+      group.push(row);
+      groups.set(row.dayIndex, group);
+    }
+    return [...groups.entries()];
+  }, [board]);
 
   const exportExcel = async () => {
     if (!board || !exportReady) return;
@@ -140,14 +153,14 @@ export default function TimetableSchoolBoard({ scenario: s, solution, onOpenSche
               </th>)}
             </tr>
           </thead>
-          <tbody>
-            {board.rows.map(row => <tr key={`${row.dayIndex}:${row.period}`}>
-              <th scope="row" className="sticky left-0 z-20 !w-24 !min-w-24 !max-w-24 border-r border-slate-200 bg-slate-50 !text-center">{row.dayName}</th>
-              <th scope="row" className="sticky left-24 z-20 !w-20 !min-w-20 !max-w-20 border-r border-slate-200 bg-slate-50 !text-center">
-                {row.period}<small className="block font-normal text-slate-500">{SESSION_LABELS[row.session]}</small>
+          {dayGroups.map(([dayIndex, rows]) => <tbody key={dayIndex}>
+            {rows.map((row, rowIndex) => <tr key={`${row.dayIndex}:${row.period}`} className={row.session === 'afternoon' ? '!bg-orange-50' : undefined}>
+              {rowIndex === 0 && <th scope="rowgroup" rowSpan={rows.length} className="sticky left-0 z-20 !w-24 !min-w-24 !max-w-24 border-r border-slate-200 !bg-slate-100 !text-center !align-middle !font-semibold">{row.dayName}</th>}
+              <th scope="row" className={`sticky left-24 z-20 !w-20 !min-w-20 !max-w-20 border-r border-slate-200 !text-center ${row.session === 'afternoon' ? '!bg-orange-100 !text-orange-900' : '!bg-slate-50'}`}>
+                {periodInSession(row)}<small className="block font-normal">{SESSION_LABELS[row.session]}</small>
               </th>
-              {board.classes.map(c => <td key={c.id} className="!min-w-40 !max-w-48 border-r border-slate-100 !p-1.5 align-top !whitespace-normal">
-                {(row.cells.get(c.id) || []).map(entry => <div key={entry.id} className={`my-0.5 rounded-md p-2 text-xs leading-5 ${entry.fixed ? 'bg-amber-50' : c.level === 'Tiểu học' ? 'bg-emerald-50' : 'bg-indigo-50'}`}>
+              {board.classes.map(c => <td key={c.id} className={`!min-w-40 !max-w-48 border-r border-slate-100 !p-1.5 align-top !whitespace-normal ${row.session === 'afternoon' ? '!bg-orange-50' : ''}`}>
+                {(row.cells.get(c.id) || []).map(entry => <div key={entry.id} className={`my-0.5 rounded-md p-2 text-xs leading-5 ${entry.fixed ? 'bg-amber-100' : row.session === 'afternoon' ? 'bg-orange-100' : c.level === 'Tiểu học' ? 'bg-emerald-50' : 'bg-indigo-50'}`}>
                   <b className="block">{names.subjects.get(entry.subjectId) || entry.subjectId}</b>
                   {s.education && <span className="block text-[10px] text-blue-800">{entryClockLabel(s, entry)}</span>}
                   <span className="block text-slate-600">{assignmentTeacherIds(entry).map(id => names.teachers.get(id) || id).join(' + ')}</span>
@@ -156,7 +169,7 @@ export default function TimetableSchoolBoard({ scenario: s, solution, onOpenSche
                 </div>)}
               </td>)}
             </tr>)}
-          </tbody>
+          </tbody>)}
         </table>
       </div>}
   </div>;
