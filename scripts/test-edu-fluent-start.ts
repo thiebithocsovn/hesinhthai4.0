@@ -5,10 +5,10 @@ const home = readFileSync(new URL('../src/components/FastLandingPage.tsx', impor
 const css = readFileSync(new URL('../src/components/edu-fluent-start.css', import.meta.url), 'utf8');
 const pinList = home.match(/const DEFAULT_PINS: LauncherId\[\] = \[([^\]]+)\]/)?.[1] || '';
 const ids = [...pinList.matchAll(/'([^']+)'/g)].map(match => match[1]);
-assert.equal(ids.length, 15);
-assert.equal(new Set(ids).size, 15);
+assert.equal(ids.length, ECOSYSTEM_APPLICATIONS.length);
+assert.equal(new Set(ids).size, ECOSYSTEM_APPLICATIONS.length);
 assert.ok(ECOSYSTEM_APPLICATIONS.every(app => ids.includes(app.id)));
-assert.ok(ids.includes('smart-timetable'));
+assert.ok(!ids.includes('smart-timetable'));
 assert.ok(home.includes('data-edu-pin-mode'));
 assert.ok(home.includes('inert={!start}'));
 assert.ok(home.includes('aria-controls="edu-start-menu"'));
