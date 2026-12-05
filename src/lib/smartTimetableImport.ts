@@ -140,7 +140,7 @@ export function scenarioFromAssignmentRows(rows: TimetableImportRow[], base?: Ti
     const className = text(findColumn(row, ['Lớp', 'Lop', 'Class']));
     const subjectName = text(findColumn(row, ['Môn', 'Mon', 'Môn học', 'Subject']));
     const teacherName = text(findColumn(row, ['Giáo viên', 'Giao vien', 'GV', 'Teacher']));
-    if (!className || !subjectName || !teacherName) return;
+    if (!className || !subjectName || (!teacherName && !['chao co','tu doc tv','tu doc tieng viet'].includes(normalizeLookupKey(subjectName)))) return;
 
     const classLevel = parseLevel(findColumn(row, ['Cấp', 'Cap', 'Cấp học', 'Level']), className, seed.education?.levels.length === 1 ? seed.education.levels[0] : undefined);
     const classroom = upsertByName(classes, className, () => ({
@@ -152,11 +152,11 @@ export function scenarioFromAssignmentRows(rows: TimetableImportRow[], base?: Ti
     classroom.programme = text(findColumn(row, ['Ngành', 'Chương trình'])) || classroom.programme;
     classroom.cohort = text(findColumn(row, ['Khóa', 'Khóa học'])) || classroom.cohort;
     classroom.electiveCombination = text(findColumn(row, ['Tổ hợp', 'Tổ hợp lựa chọn'])) || classroom.electiveCombination;
-    const teacher = upsertByName(teachers, teacherName, () => ({
+    const teacher = teacherName ? upsertByName(teachers, teacherName, () => ({
       id: timetableEntityId('gv', teacherName), name: teacherName,
       level: parseTeacherLevel(findColumn(row, ['Cấp GV', 'Cap GV', 'Teacher level']), classLevel),
       maxPeriodsPerDay: 6, maxConsecutivePeriods: 4,
-    }));
+    })) : undefined;
     const subject = upsertByName(subjects, subjectName, () => ({
       id: timetableEntityId('mon', subjectName), name: subjectName,
       preferMorning: booleanValue(findColumn(row, ['Ưu tiên sáng', 'Uu tien sang', 'Prefer morning'])),
@@ -168,7 +168,7 @@ export function scenarioFromAssignmentRows(rows: TimetableImportRow[], base?: Ti
     const room = roomName ? upsertByName<TimetableRoom>(rooms, roomName, () => ({ id: timetableEntityId('phong', roomName), name: roomName })) : undefined;
     const list = (names: string[]) => text(findColumn(row, names)).split(/[;,|]+/).map(x => x.trim()).filter(Boolean);
     const additionalClassIds = list(['Lớp ghép', 'Lop ghep']).map(name => upsertByName(classes, name, () => ({ id: timetableEntityId('lop', name), name, level: parseLevel('', name, seed.education?.levels.length === 1 ? seed.education.levels[0] : undefined), maxPeriodsPerDay: seed.periodsPerDay })).id).filter(id => id !== classroom.id);
-    const additionalTeacherIds = list(['Đồng giảng', 'Dong giang']).map(name => upsertByName(teachers, name, () => ({ id: timetableEntityId('gv', name), name, level: teacher.level, maxPeriodsPerDay: 6, maxConsecutivePeriods: 4 })).id).filter(id => id !== teacher.id);
+    const additionalTeacherIds = list(['Đồng giảng', 'Dong giang']).map(name => upsertByName(teachers, name, () => ({ id: timetableEntityId('gv', name), name, level: teacher?.level || classLevel, maxPeriodsPerDay: 6, maxConsecutivePeriods: 4 })).id).filter(id => id !== teacher?.id);
     const campusName = text(findColumn(row, ['Cơ sở', 'Co so', 'Campus']));
     const campus = campusName ? upsertByName(campuses, campusName, () => ({ id: timetableEntityId('campus', campusName), name: campusName })) : undefined;
     const count = numberValue(findColumn(row, ['Sĩ số', 'Si so', 'Student count']), 0);
@@ -193,7 +193,7 @@ export function scenarioFromAssignmentRows(rows: TimetableImportRow[], base?: Ti
       return group.id;
     });
     const homeroom = booleanValue(findColumn(row, ['GVCN', 'Chủ nhiệm', 'Chu nhiem', 'Homeroom']));
-    if (homeroom) {
+    if (homeroom && teacher) {
       classroom.homeroomTeacherId = teacher.id;
       teacher.homeroomClassId = classroom.id;
     }
@@ -215,7 +215,7 @@ export function scenarioFromAssignmentRows(rows: TimetableImportRow[], base?: Ti
       id: `asg-import-${index + 1}-${classroom.id}-${subject.id}`,
       classId: classroom.id,
       subjectId: subject.id,
-      teacherId: teacher.id,
+      teacherId: teacher?.id || '',
       roomId: room?.id,
       additionalClassIds, additionalTeacherIds, studentGroupId: studentGroup?.id, additionalStudentGroupIds, campusId: campus?.id,
       courseSectionCode: text(findColumn(row, ['Mã lớp học phần'])) || undefined,
