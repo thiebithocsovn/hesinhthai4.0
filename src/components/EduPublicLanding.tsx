@@ -11,7 +11,7 @@ interface Props {
 const benefits = [
   { Icon: Brain, title: 'AI hỗ trợ giáo viên', desc: 'Trợ lý soạn giáo án, học liệu, câu hỏi và kế hoạch giáo dục. Giáo viên kiểm tra trước khi sử dụng.' },
   { Icon: ClipboardCheck, title: 'Kiểm tra và đánh giá', desc: 'Ngân hàng câu hỏi, kỳ thi trực tuyến, Plicker và Tường học tập AI.' },
-  { Icon: CalendarRange, title: 'Quản lý công việc', desc: 'Thời khóa biểu, EduKPI và các công cụ tổ chức hoạt động lớp học.' },
+  { Icon: CalendarRange, title: 'Quản lý công việc', desc: 'EduKPI và các công cụ tổ chức hoạt động lớp học.' },
   { Icon: FileSpreadsheet, title: 'Xử lý học liệu', desc: 'Công cụ Excel, PDF, hoạt động tương tác và không gian làm việc cá nhân.' },
 ];
 const plans = [
