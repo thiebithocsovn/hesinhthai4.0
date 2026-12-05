@@ -388,11 +388,8 @@ export default function App() {
       window.history.replaceState(window.history.state, '', import.meta.env.BASE_URL);
       selectApplicationManifest('ecosystem', import.meta.env.BASE_URL);
     }
-    if (id === 'smart-timetable') {
-      const url = new URL(import.meta.env.BASE_URL, window.location.origin);
-      url.searchParams.set('app', 'smart-timetable');
-      window.location.assign(url.toString());
-    } else launchApplication(id);
+    if (id === 'smart-timetable') return;
+    launchApplication(id);
   };
   const renderCurrentView = () => {
   if (currentView === 'kpi-manager' && currentUser && auth.currentUser) {
