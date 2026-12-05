@@ -3,10 +3,6 @@ import EduPublicLanding from './EduPublicLanding';
 
 const ProductTrialController = lazy(() => import('./ProductTrialController'));
 const QuestionStudioLibraryPortal = lazy(() => import('./QuestionStudioLibraryPortal'));
-const SmartTimetableEntry = lazy(() => import('./SmartTimetableEntry'));
-const PublicTimetableViewer = lazy(() => import('./PublicTimetableViewer'));
-const SmartTimetableLibraryPortal = lazy(() => import('./SmartTimetableLibraryPortal'));
-const SmartTimetablePublicPortal = lazy(() => import('./SmartTimetablePublicPortal'));
 
 const LEGACY_AI_LABELS: Record<string, string> = {
   'AI Phân tích tâm lý': 'AI Giáo viên',
@@ -127,15 +123,10 @@ export default function PlatformBootstrap() {
     activate('landing');
   };
 
-  const publicTimetableId = new URLSearchParams(window.location.search).get('tkb');
-  if (publicTimetableId) return <Suspense fallback={<div className="p-10 text-center">Đang mở thời khóa biểu...</div>}><PublicTimetableViewer publicationId={publicTimetableId} /></Suspense>;
-
-  if (runtimeActive && (readStoredView() === 'smart-timetable' || new URLSearchParams(window.location.search).get('app') === 'smart-timetable')) {
-    return (
-      <Suspense fallback={<div className="flex min-h-screen items-center justify-center bg-slate-50 text-slate-600">Đang mở bộ xếp thời khóa biểu...</div>}>
-        <SmartTimetableEntry />
-      </Suspense>
-    );
+  // The legacy timetable module has been retired. Never mount its workspace or viewer.
+  const params = new URLSearchParams(window.location.search);
+  if (params.has('tkb') || params.get('app') === 'smart-timetable' || readStoredView() === 'smart-timetable') {
+    return <main className="min-h-screen flex flex-col items-center justify-center gap-5 p-8 text-center bg-slate-50"><h1 className="text-2xl font-bold">Ứng dụng thời khóa biểu cũ đã ngừng hoạt động</h1><button type="button" className="rounded-xl bg-indigo-700 px-5 py-3 text-white" onClick={() => { try { storeView('landing'); } catch { /* unavailable storage */ } window.location.replace(new URL(import.meta.env.BASE_URL, window.location.origin).toString()); }}>Về hệ sinh thái Edu AI</button></main>;
   }
 
   if (!runtimeActive) {
@@ -146,9 +137,6 @@ export default function PlatformBootstrap() {
           onTeacherRegister={() => openAuth('register')}
           onStudentLogin={() => activate('student_exam')}
         />
-        <Suspense fallback={null}>
-          <SmartTimetablePublicPortal />
-        </Suspense>
       </>
     );
   }
@@ -157,8 +145,6 @@ export default function PlatformBootstrap() {
     <Suspense fallback={<div className="flex min-h-screen items-center justify-center bg-slate-50 text-slate-600">Đang mở chức năng...</div>}>
       <ProductTrialController />
       <QuestionStudioLibraryPortal />
-      <SmartTimetableLibraryPortal />
-      <SmartTimetablePublicPortal />
     </Suspense>
   );
 }
