@@ -1,0 +1,97 @@
+name: Configure Firebase App Check for Edu AI
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/configure-app-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: edu-ai-app-check-config
+  cancel-in-progress: false
+jobs:
+  configure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check 'google-auth[requests]>=2.30,<3'
+      - name: Verify and configure Edu AI web provider
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          python - <<'PY'
+          import json, os, re, urllib.request, urllib.error, urllib.parse
+          from google.oauth2 import service_account
+          from google.auth.transport.requests import Request
+          project = 'gen-lang-client-0870957273'
+          app = 'projects/154715124810/apps/1:154715124810:web:e4cb97ce2671f0ac92e2b3/recaptchaEnterpriseConfig'
+          domains = ['hesinhthaiedu.vercel.app','hesinhthai4-0.vercel.app','thiebithocsovn.github.io']
+          info = json.loads(os.environ['FIREBASE_SERVICE_ACCOUNT_JSON'])
+          if info.get('type') != 'service_account' or info.get('project_id') != project:
+              raise RuntimeError('Incorrect service account project')
+          creds = service_account.Credentials.from_service_account_info(info, scopes=['https://www.googleapis.com/auth/cloud-platform'])
+          creds.refresh(Request())
+          def api(method, url, body=None, missing=False):
+              req = urllib.request.Request(url, data=None if body is None else json.dumps(body).encode(), method=method, headers={'Authorization': 'Bearer '+creds.token, 'Content-Type':'application/json'})
+              try:
+                  with urllib.request.urlopen(req, timeout=45) as res:
+                      return json.load(res)
+              except urllib.error.HTTPError as err:
+                  if missing and err.code == 404:
+                      return {}
+                  try:
+                      status = json.loads(err.read()).get('error', {})
+                      reasons = [d.get('reason','') for d in status.get('details',[]) if isinstance(d,dict)]
+                      print('Google API error:', err.code, status.get('status',''), ','.join(reasons))
+                  except Exception:
+                      pass
+                  raise RuntimeError(f'{method} {url.split("/")[2]} HTTP {err.code}; check IAM and API enablement.') from None
+          config_url = 'https://firebaseappcheck.googleapis.com/v1/'+app
+          keys_url = f'https://recaptchaenterprise.googleapis.com/v1/projects/{project}/keys'
+          config = api('GET',config_url,missing=True)
+          site_key = config.get('siteKey','')
+          registered = bool(site_key)
+          if registered:
+              if not re.fullmatch(r'[A-Za-z0-9_-]{20,100}',site_key):
+                  raise RuntimeError('Unexpected public key format')
+              key = api('GET',keys_url+'/'+site_key)
+              print('Existing Enterprise provider found; preserving it.')
+          else:
+              matches = []
+              next_page = ''
+              while True:
+                  page = api('GET',keys_url+'?pageSize=100'+('&pageToken='+urllib.parse.quote(next_page) if next_page else ''))
+                  matches.extend(k for k in page.get('keys',[]) if k.get('displayName') == 'Edu AI Firebase App Check')
+                  next_page = page.get('nextPageToken','')
+                  if not next_page:
+                      break
+              if len(matches)>1:
+                  raise RuntimeError('Multiple repair keys; administrator must select the correct one.')
+              key = matches[0] if matches else api('POST',keys_url,{'displayName':'Edu AI Firebase App Check','webSettings':{'integrationType':'SCORE','allowAllDomains':False,'allowedDomains':domains}})
+              site_key = key['name'].rsplit('/',1)[-1]
+              if not re.fullmatch(r'[A-Za-z0-9_-]{20,100}',site_key):
+                  raise RuntimeError('Unexpected public key format')
+          key_url = keys_url+'/'+site_key
+          web = key.get('webSettings',{})
+          if web.get('integrationType') != 'SCORE':
+              raise RuntimeError('Registered key is not score-based; no automatic replacement.')
+          existing = web.get('allowedDomains',[])
+          if not isinstance(existing,list):
+              raise RuntimeError('Unable to read existing domains safely.')
+          updated = list(dict.fromkeys(existing+domains))
+          if updated != existing:
+              api('PATCH',key_url+'?updateMask=webSettings.allowedDomains',{'name':key['name'],'webSettings':{'allowedDomains':updated}})
+          confirmed = api('GET',key_url).get('webSettings',{})
+          if not set(updated).issubset(confirmed.get('allowedDomains',[])):
+              raise RuntimeError('Domain verification failed.')
+          if not registered:
+              api('PATCH',config_url+'?updateMask=siteKey',{'name':app,'siteKey':site_key})
+          if api('GET',config_url).get('siteKey') != site_key:
+              raise RuntimeError('App Check provider verification failed')
+          print('APP_CHECK_DOMAIN_VERIFIED: hesinhthaiedu.vercel.app; existing entries preserved')
+          print('APP_CHECK_PUBLIC_SITE_KEY='+site_key)
+          print('APP_CHECK_ALLOW_ALL_DOMAINS='+str(bool(confirmed.get('allowAllDomains'))))
+          PY
