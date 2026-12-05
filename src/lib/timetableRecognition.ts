@@ -1,4 +1,4 @@
-import type { OldLesson } from './timetableOldImport';
+import { isTeacherOptionalPeriod, isCommonPeriod, type OldLesson } from './timetableOldImport';
 export interface TimetableRecognition { lessons:OldLesson[]; issues:string[] }
 const clean=(v:unknown,max:number)=>{if(typeof v!=='string'||v.length>max)throw new Error('AI trả dữ liệu chữ không đúng định dạng.');return v.trim();};
 /** Strict boundary for untrusted model output; never drop rows or auto-fill unreadable values. */
@@ -12,7 +12,7 @@ export function decodeTimetableRecognition(raw:unknown):TimetableRecognition{
     const [day,period,classroom,subject,teacher,room,source]=row;
     if(!Number.isInteger(day)||day<0||day>6||!Number.isInteger(period)||period<1||period>20)throw new Error('Dòng '+(i+1)+' chưa rõ thứ hoặc tiết.');
     const l={day,period,classroom:clean(classroom,120),subject:clean(subject,160),teacher:clean(teacher,160),room:clean(room,120),source:clean(source,300)};
-    if(!l.classroom||!l.subject||!l.teacher||!l.source)issues.push('Dòng '+(i+1)+' chưa đủ lớp, môn, giáo viên hoặc vị trí nguồn.');
+    if(!l.classroom||!l.subject||(!l.teacher&&!isTeacherOptionalPeriod(l.subject))||!l.source)issues.push('Dòng '+(i+1)+' chưa đủ lớp, môn, giáo viên hoặc vị trí nguồn.');
     return l;
   });
   if(!lessons.length)issues.push('AI chưa nhận diện được tiết học nào.');
@@ -21,7 +21,7 @@ export function decodeTimetableRecognition(raw:unknown):TimetableRecognition{
 export function validateReviewedLessons(lessons:OldLesson[]):void{
   if(!lessons.length||lessons.length>10000)throw new Error('Cần có 1–10.000 tiết.');
   for(const [i,l] of lessons.entries()){
-    if(!Number.isInteger(l.day)||l.day<0||l.day>6||!Number.isInteger(l.period)||l.period<1||l.period>20||!l.classroom.trim()||!l.subject.trim()||!l.teacher.trim()||!l.source.trim())throw new Error('Dòng '+(i+1)+' còn thiếu dữ liệu hoặc có ngày/tiết không hợp lệ.');
+    if(!Number.isInteger(l.day)||l.day<0||l.day>6||!Number.isInteger(l.period)||l.period<1||l.period>20||!l.classroom.trim()||!l.subject.trim()||(!l.teacher.trim()&&!isTeacherOptionalPeriod(l.subject))||!l.source.trim())throw new Error('Dòng '+(i+1)+' còn thiếu dữ liệu hoặc có ngày/tiết không hợp lệ.');
   }
 }
 
@@ -30,7 +30,8 @@ export function completeTeachersFromAssignments(recognition:TimetableRecognition
   const key=(v:unknown)=>String(v??'').normalize('NFC').trim().replace(/\s+/g,' ').toLocaleLowerCase('vi');
   const issues=[...recognition.issues];
   const lessons=recognition.lessons.map((l,i)=>{
-    if(l.teacher||!l.classroom||!l.subject)return l;
+    if(isCommonPeriod(l.subject))return {...l,teacher:''};
+    if(l.teacher||!l.classroom||!l.subject||isTeacherOptionalPeriod(l.subject))return l;
     const matches=rows.filter(r=>key(r['Lớp'])===key(l.classroom)&&key(r['Môn'])===key(l.subject)&&(!l.room||key(r['Phòng'])===key(l.room)));
     if(matches.length!==1||typeof matches[0]['Giáo viên']!=='string'||!String(matches[0]['Giáo viên']).trim())return l;
     const teacher=String(matches[0]['Giáo viên']).trim();
