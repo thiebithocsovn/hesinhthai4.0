@@ -1,5 +1,5 @@
 import { baselineKey, preferTimetable } from './timetableBaseline.js';
-import { classDailyLimit, classPeriodInterval, entryInterval, entryTimeAtoms, normalBreak, sessionForPeriod, teachingGap, travelMinimum } from './timetableEducation.js';
+import { isCommonTimetableEntry, classDailyLimit, classPeriodInterval, entryInterval, entryTimeAtoms, normalBreak, sessionForPeriod, teachingGap, travelMinimum } from './timetableEducation.js';
 import type { ScheduleEntry, TeachingAssignment, TimetableScenario, TimetableSolution } from './smartTimetable.js';
 import { advancedScenarioIssues, assignmentCampus, assignmentClassIds, assignmentStudentCount, assignmentStudentGroupIds, assignmentTeacherIds, classResourceAtoms, timetableMetrics } from './smartTimetableResources.js';
 
@@ -108,7 +108,7 @@ export function optimizeAdvancedTimetable(s: TimetableScenario, lockedEntries: S
         const level = classes.get(id)?.level;
         if (!level) return false;
         const other = classPeriodInterval(s, level, e.period);
-        if (other.start !== time.start || other.end !== time.end) return false;
+        if (other.start !== time.start || (!isCommonTimetableEntry(e) && other.end !== time.end)) return false;
       }
       for (const r of resources(e)) {
         for (const atom of atoms) {
