@@ -118,13 +118,13 @@ function readPreferences(): Preferences {
     };
   } catch { return DEFAULT_PREFS; }
 }
-const DEFAULT_PINS: LauncherId[] = ['learning-wall', 'exam-manager', 'chatbot', 'smart-timetable', 'gesture-class', 'plicker', 'question-studio', 'kpi-manager', 'excel-merger', 'pdf-merger', 'secret-box', 'drag-drop-game', 'lucky-draw', 'lucky-draw-cards', 'head-shake-game', ...TEACHING_APP_IDS];
+const DEFAULT_PINS: LauncherId[] = ['learning-wall', 'exam-manager', 'chatbot', 'gesture-class', 'plicker', 'question-studio', 'kpi-manager', 'excel-merger', 'pdf-merger', 'secret-box', 'drag-drop-game', 'lucky-draw', 'lucky-draw-cards', 'head-shake-game', ...TEACHING_APP_IDS];
 const APP_GRADIENTS: Record<LauncherId, string> = {
   'teaching-race':'linear-gradient(145deg,#38bdf8,#0369a1)', 'teaching-quiz':'linear-gradient(145deg,#fbbf24,#b45309)', 'teaching-flash':'linear-gradient(145deg,#a78bfa,#6d28d9)', 'teaching-timer':'linear-gradient(145deg,#22d3ee,#0e7490)', 'teaching-noise':'linear-gradient(145deg,#34d399,#047857)', 'teaching-mind':'linear-gradient(145deg,#c084fc,#7e22ce)', 'teaching-words':'linear-gradient(145deg,#f472b6,#be185d)', 'teaching-puzzle':'linear-gradient(145deg,#fb923c,#c2410c)',
   'learning-wall': 'linear-gradient(145deg,#8b8cf8,#4f46e5)', 'exam-manager':'linear-gradient(145deg,#38bdf8,#2563eb)', chatbot:'linear-gradient(145deg,#c084fc,#6d28d9)', 'smart-timetable':'linear-gradient(145deg,#2dd4bf,#0e7490)', 'gesture-class':'linear-gradient(145deg,#38bdf8,#0284c7)', plicker:'linear-gradient(145deg,#60a5fa,#1d4ed8)', 'question-studio':'linear-gradient(145deg,#a78bfa,#4338ca)', 'kpi-manager':'linear-gradient(145deg,#34d399,#047857)', 'excel-merger':'linear-gradient(145deg,#22c55e,#166534)', 'pdf-merger':'linear-gradient(145deg,#fb923c,#dc2626)', 'secret-box':'linear-gradient(145deg,#fbbf24,#a8550b)', 'drag-drop-game':'linear-gradient(145deg,#60a5fa,#4338ca)', 'lucky-draw':'linear-gradient(145deg,#fbbf24,#ea580c)', 'lucky-draw-cards':'linear-gradient(145deg,#e879f9,#7c3aed)', 'head-shake-game':'linear-gradient(145deg,#fb7185,#db2777)',
 };
 function validLauncher(value: unknown): value is LauncherId {
-  return isTeachingApp(value) || value === 'smart-timetable' || ECOSYSTEM_APPLICATIONS.some(app => app.id === value);
+  return isTeachingApp(value) || ECOSYSTEM_APPLICATIONS.some(app => app.id === value);
 }
 function readLauncherList(key: string, fallback: LauncherId[]): LauncherId[] {
   try {
@@ -194,11 +194,6 @@ export default function FastLandingPage(props: FastLandingPageProps) {
   const fluentTheme = light ? 'edu-fluent-light' : 'edu-fluent-dark';
   const matches = (name: string) => normalize(name).includes(searchTerm);
   const showSystemManagement = !pinMode && (category === 'all' || category === 'firebase') && matches('Quản trị hệ thống quản lý tài khoản giáo viên thư viện giáo viên admin');
-  const openTimetable = () => {
-    const url = new URL(import.meta.env.BASE_URL, window.location.origin);
-    url.searchParams.set('app', 'smart-timetable');
-    window.location.assign(url.toString());
-  };
   const openStart = () => { setSettings(false); setTasks(false); setStart(true); setQuery(''); setCategory('all'); setPinMode(false); setAllApps(false); setInfoOpen(false); };
   const closeStart = () => { setStart(false); startButtonRef.current?.focus({ preventScroll:true }); };
   const labelFor = (id: LauncherId) => id === 'smart-timetable' ? 'Thời khóa biểu' : catalog.find(app => app.id === id)?.name || id;
@@ -225,7 +220,7 @@ export default function FastLandingPage(props: FastLandingPageProps) {
     setStart(false); setTasks(false);
     if (windowed && isWindowApp(id)) { workspace.open(id); return; }
     if (isTeachingApp(id)) { workspace.open(id); return; }
-    if (id === 'smart-timetable') openTimetable(); else props.onOpenProduct(id);
+    if (id === 'smart-timetable') return; props.onOpenProduct(id);
   };
   const openTasks = () => { setStart(false); setSettings(false); setTasks(value => !value); };
   useEffect(() => { if (!start) return; const frame = requestAnimationFrame(() => { if (window.matchMedia('(pointer:fine)').matches) searchRef.current?.focus({ preventScroll: true }); else menuRef.current?.focus({ preventScroll: true }); }); return () => cancelAnimationFrame(frame); }, [start]);
