@@ -1,4 +1,4 @@
-import { classDailyLimit, classPeriodInterval, educationScenarioIssues, entryInterval, entryTimeAtoms, normalBreak, scenarioForTeachingWeek, sessionForPeriod, teachingGap, travelMinimum } from './timetableEducation.js';
+import { isCommonTimetableEntry, classDailyLimit, classPeriodInterval, educationScenarioIssues, entryInterval, entryTimeAtoms, normalBreak, scenarioForTeachingWeek, sessionForPeriod, teachingGap, travelMinimum } from './timetableEducation.js';
 import {
   activeTimetableDays,
   normalizeTimetableScenario,
@@ -85,7 +85,7 @@ export function auditTimetableSolution(raw: TimetableScenario, solution: Timetab
     if (!entryTimeAtoms(scenario, entry).length) errors.push('Khung giờ không hợp lệ: ' + entry.id + '.');
     for (const id of assignmentClassIds(assignment)) {
       const level = classes.get(id)?.level;
-      if (level) { const other = classPeriodInterval(scenario, level, entry.period); if (other.start !== time.start || other.end !== time.end) errors.push('Lớp ghép khác giờ thực tế: ' + entry.id + '.'); }
+      if (level) { const other = classPeriodInterval(scenario, level, entry.period); if (other.start !== time.start || (!isCommonTimetableEntry(entry) && other.end !== time.end)) errors.push('Lớp ghép khác giờ thực tế: ' + entry.id + '.'); }
     }
     const slot = timetableSlotKey(entry.dayIndex, entry.period);
     for (const id of classResourceAtoms(scenario, assignment)) reserve('lớp', id, entry);
