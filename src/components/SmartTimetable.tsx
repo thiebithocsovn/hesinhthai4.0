@@ -1,10 +1,12 @@
 import TimetableOldImportPanel from './TimetableOldImportPanel';
+import { planTimetableAgentBatch } from '../lib/timetableAgent';
+import type { OldTimetablePreview } from '../lib/timetableOldImport';
 import TimetableEducationPanel, { TimetableEducationCatalogDetails, TimetableTeachingCalendarPanel } from './TimetableEducationPanel';
 import { EDUCATION_PROFILES, educationLevels, entryClockLabel, inferEducationKind, scenarioForTeachingWeek, sessionForPeriod, SESSION_LABELS } from '../lib/timetableEducation';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import TimetableAdminShell from './TimetableAdminShell';
 import EduAgentDock from './EduAgentDock';
-import { TimetableAvailabilityPanel, TimetableBackupPanel, TimetableCatalogPanel, TimetableCurriculumPanel, TimetableGradesPanel, TimetableHomeroomPanel, TimetableOverviewPanel, TimetableSettingsPanel } from './TimetableAdminPanels';
+import { TimetableAvailabilityPanel, TimetableBackupPanel, TimetableCatalogPanel, TimetableCurriculumPanel, TimetableGradesPanel, TimetableHomeroomPanel, TimetableSettingsPanel } from './TimetableAdminPanels';
 import { TimetableAssignmentResources, TimetableCampusPanel, TimetableConcurrencyPanel, TimetableMergePanel, TimetableResourceDetails, TimetableSameSessionPanel, TimetableSplitPanel, TimetableTeacherDaysPanel } from './TimetableAdvancedPanels';
 import { decodeWorkspace, type TimetableWorkspace as PersistedWorkspace } from '../lib/timetableWorkspace';
 import { timetableCoverSignature } from '../lib/timetableCover';
@@ -342,12 +344,15 @@ export default function SmartTimetable({ onBack, storageKey, initialWorkspace, o
     setMessage('Đã chuyển toàn bộ block và kiểm tra độc lập: không trùng lớp, giáo viên hoặc phòng; tiếp tục xếp đủ tiết nếu lịch còn thiếu.');
   };
 
-  const acceptSolution = (next: TimetableSolution, generation: number) => {
+  const acceptSolution = (next: TimetableSolution, generation: number, target: TimetableScenario) => {
     if (generation !== optimizerGeneration.current) return;
     setSolution(next);
     setVersions(previous => [next, ...previous].slice(0, 8));
     setBusy(false);
-    setActiveTab(next.diagnostics.hardConflicts.length || next.diagnostics.unscheduled.length ? 'diagnostics' : 'schedule');
+    const verification = auditTimetableSolution(target, next);
+    const passed = verification.valid && verification.complete && !next.diagnostics.hardConflicts.length && !next.diagnostics.unscheduled.length;
+    navigatePage(passed ? 'schoolboard' : 'analysis');
+    setMessage(passed ? 'AI Agent đã xếp đủ tiết và vượt kiểm tra độc lập. Có thể xem và xuất lịch.' : 'AI Agent đã tạo phương án nháp. Cần xử lý lỗi hoặc tiết thiếu trước khi công bố.');
   };
 
   const runOptimizerFor = (target: TimetableScenario, previous: TimetableSolution | null) => {
@@ -363,7 +368,7 @@ export default function SmartTimetable({ onBack, storageKey, initialWorkspace, o
     const iterations = trialMode ? 80 : 320;
 
     if (typeof Worker === 'undefined') {
-      window.setTimeout(() => acceptSolution(optimizeTimetable(target, lockedEntries, trialMode ? 60 : 140, baselineEntries), generation), 20);
+      window.setTimeout(() => acceptSolution(optimizeTimetable(target, lockedEntries, trialMode ? 60 : 140, baselineEntries), generation, target), 20);
       return;
     }
 
@@ -377,7 +382,7 @@ export default function SmartTimetable({ onBack, storageKey, initialWorkspace, o
         worker.terminate();
         workerRef.current = null;
         setMessage(`${reason} Hệ thống đã chuyển sang bộ tối ưu dự phòng.`);
-        window.setTimeout(() => acceptSolution(optimizeTimetable(target, lockedEntries, trialMode ? 60 : 140, baselineEntries), generation), 20);
+        window.setTimeout(() => acceptSolution(optimizeTimetable(target, lockedEntries, trialMode ? 60 : 140, baselineEntries), generation, target), 20);
       };
 
       worker.onmessage = (event: MessageEvent<TimetableWorkerResponse>) => {
@@ -389,15 +394,46 @@ export default function SmartTimetable({ onBack, storageKey, initialWorkspace, o
         settled = true;
         worker.terminate();
         workerRef.current = null;
-        acceptSolution(event.data.solution, generation);
+        acceptSolution(event.data.solution, generation, target);
       };
       worker.onerror = () => fallback('Không thể chạy bộ tối ưu nền trên thiết bị này.');
       worker.postMessage({ scenario: target, lockedEntries, iterations, baselineEntries });
     } catch {
-      window.setTimeout(() => acceptSolution(optimizeTimetable(target, lockedEntries, trialMode ? 60 : 140, baselineEntries), generation), 20);
+      window.setTimeout(() => acceptSolution(optimizeTimetable(target, lockedEntries, trialMode ? 60 : 140, baselineEntries), generation, target), 20);
     }
   };
   const runOptimizer = () => runOptimizerFor(scenario, solution || versions[0] || null);
+  const startWorkflow = (preview: OldTimetablePreview | null, official: TimetableImportRow[] | undefined, command: string): string | undefined => {
+    if (busy) return 'Đang xếp lịch, không thể bắt đầu lượt khác.';
+    let target = preview?.scenario || scenario;
+    let baseline = preview?.solution || solution || versions[0] || null;
+    try {
+      if (official) {
+        target = scenarioFromAssignmentRows(official, { ...scenario, teachers: [], classes: [], subjects: [], rooms: [], assignments: [], grades: [], campuses: [], studentGroups: [], lessonGroups: [], examRoomPlan: undefined, week12RulesEnabled: false, week12TeacherRemaps: undefined, week12FrozenStarts: undefined, week12MondayAfternoonSnapshot: undefined });
+        if (official.length !== target.assignments.length) return 'Một số dòng phân công chưa được nhập nguyên vẹn. Kiểm tra bảng trước khi tiếp tục.';
+        baseline = null;
+      }
+      if (!target.assignments.length) return 'Chưa có phân công. Hãy tải TKB cũ hoặc bảng phân công chuyên môn.';
+      if (command.trim()) {
+        const plan = planTimetableAgentBatch(command, target, baseline);
+        if (plan.status !== 'ready' || !plan.nextScenario) return [plan.title, ...plan.details].join(' ');
+        target = plan.nextScenario;
+      }
+      const alerts = collectTimetableConstraintAlerts(target);
+      if (alerts.length) return alerts.map(alert => alert.message + ' ' + alert.remedy).join(' ');
+      setUndoHistory(previous => [...previous, { scenario, solution, versions }].slice(-20));
+      setRedoHistory([]);
+      setScenario(target);
+      setSolution(baseline);
+      if (preview || official) setVersions([]);
+      setSelectedEntryId('');
+      setManualSlot(null);
+      runOptimizerFor(target, baseline);
+      return undefined;
+    } catch (error) {
+      return error instanceof Error ? error.message : 'Không thể xử lý dữ liệu đầu vào.';
+    }
+  };
 
 
   const toggleEntryLock = (entry: ScheduleEntry) => {
@@ -582,8 +618,8 @@ export default function SmartTimetable({ onBack, storageKey, initialWorkspace, o
         <button type="button" onClick={undo} disabled={busy || !undoHistory.length} className="tt-action-export" aria-label="Hoàn tác thay đổi"><Undo2 size={14} />Hoàn tác</button>
         <button type="button" onClick={redo} disabled={busy || !redoHistory.length} className="tt-action-export" aria-label="Làm lại thay đổi"><Redo2 size={14} />Làm lại</button>
         <button type="button" onClick={exportExcel} disabled={!solution || busy || !audit.valid || !audit.complete} className="tt-action-export"><Download size={15} />Xuất Excel</button>
-        <button type="button" onClick={beginManualTimetable} disabled={busy || !weeklyScenario.assignments.length} className="tt-action-export"><Plus size={15} />Xếp thủ công từ bảng trống</button>
-        <button type="button" onClick={runOptimizer} disabled={busy || !scenario.assignments.length} className="tt-action-run"><WandSparkles size={15} />{busy ? 'Đang xếp lịch...' : 'Xếp tự động'}</button>
+        {activeTab === 'schedule' && <button type="button" onClick={beginManualTimetable} disabled={busy || !weeklyScenario.assignments.length} className="tt-action-export"><Plus size={15} />Xếp thủ công</button>}
+        {activeTab !== 'overview' && <button type="button" onClick={() => navigatePage('overview')} disabled={busy} className="tt-action-run"><WandSparkles size={15} />Tạo lịch bằng AI</button>}
       </>}
     >
       <input ref={excelInputRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={event => event.target.files?.[0] && void importExcel(event.target.files[0])} />
@@ -618,7 +654,10 @@ export default function SmartTimetable({ onBack, storageKey, initialWorkspace, o
         {activeTab === 'education' && <TimetableEducationPanel key={JSON.stringify(scenario.education || null)} scenario={scenario} onChange={changeScenario} />}
         {activeTab === 'schoolboard' && <TimetableSchoolBoard scenario={scenario} solution={solution} onOpenSchedule={() => navigatePage('schedule')} />}
         {activeTab === 'cover' && <TimetableCoverPanel key={timetableCoverSignature(scenario, solution)} scenario={scenario} solution={solution} storageKey={storageKey} />}
-        {activeTab === 'overview' && <><TimetableOldImportPanel scenario={scenario} onAssignmentImport={()=>excelInputRef.current?.click()} onApply={preview=>{cancelOptimizer();setUndoHistory(old=>[...old,{scenario,solution,versions}].slice(-20));setRedoHistory([]);setScenario(preview.scenario);setSolution(preview.solution);setVersions([]);setSelectedEntryId('');setManualSlot(null);navigatePage('agent');setMessage('Đã nhận TKB cũ làm lịch gốc. Hãy khai báo các thay đổi của tuần mới trong Trợ lý thời khóa biểu.');}}/><TimetableOverviewPanel scenario={scenario} solution={solution} navigate={navigatePage} onImport={() => excelInputRef.current?.click()} onTemplate={downloadExcelTemplate} /></>}
+        {activeTab === 'overview' && <>
+           <TimetableOldImportPanel scenario={scenario} onStart={startWorkflow}/>
+           <section className="tt-panel"><h3>Dữ liệu hiện tại</h3><div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">{[['Lớp',scenario.classes.length],['Giáo viên',scenario.teachers.length],['Phân công',scenario.assignments.length],['Tiết đã xếp',solution?.entries.length??0]].map(([label,value])=><div key={String(label)} className="rounded-xl bg-slate-50 p-4"><strong className="block text-xl">{value}</strong><span className="text-xs text-slate-600">{label}</span></div>)}</div>{solution&&<button type="button" className="tt-button mt-3" onClick={()=>navigatePage('schoolboard')}>Xem lịch hiện tại</button>}</section>
+         </>}
         {activeTab === 'catalog' && <><TimetableCatalogPanel key={catalogKind} scenario={scenario} kind={catalogKind} onChange={changeScenario} /><TimetableEducationCatalogDetails scenario={scenario} kind={catalogKind} onChange={changeScenario} />{(catalogKind === 'class' || catalogKind === 'room') && <TimetableResourceDetails scenario={scenario} onChange={changeScenario} />}</>}
         {activeTab === 'grades' && <TimetableGradesPanel scenario={scenario} onChange={changeScenario} />}
         {activeTab === 'homeroom' && <TimetableHomeroomPanel scenario={scenario} onChange={changeScenario} />}
