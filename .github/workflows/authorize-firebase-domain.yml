@@ -30,7 +30,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install Google OAuth library
-        run: python -m pip install --disable-pip-version-check 'google-auth>=2.30,<3'
+        run: python -m pip install --disable-pip-version-check 'google-auth[requests]>=2.30,<3'
 
       - name: Preserve existing domains and authorize Edu AI production domain
         env:
