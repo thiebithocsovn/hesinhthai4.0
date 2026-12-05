@@ -12,20 +12,6 @@ if (legacyWallEntry) window.location.replace(LEARNING_WALL_URL);
 
 initializePwaInstallation();
 
-// A direct timetable/public-link entry must not start unrelated game reporting or
-// learning-wall DOM observers. Both can be initialized normally after navigating back.
-function isTimetableEntry(): boolean {
-  const params = new URLSearchParams(window.location.search);
-  if (params.get('app') === 'smart-timetable' || params.has('tkb')) return true;
-  try {
-    return JSON.parse(sessionStorage.getItem('currentView') || 'null') === 'smart-timetable';
-  } catch {
-    return false;
-  }
-}
-
-const timetableEntry = isTimetableEntry();
-
 function deferHeadShakeReporting(): void {
   const loadReporting = () => {
     void import('./lib/headShakeReportController')
@@ -40,7 +26,7 @@ function deferHeadShakeReporting(): void {
   }
 }
 
-if (!timetableEntry) deferHeadShakeReporting();
+deferHeadShakeReporting();
 
 if (import.meta.env.PROD) {
   registerClassroomServiceWorker(import.meta.env.BASE_URL);
