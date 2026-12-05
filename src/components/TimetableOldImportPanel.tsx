@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Upload, FileDown, Bot } from 'lucide-react';
+import { FileDown, Bot } from 'lucide-react';
 import { parseOldTimetableMatrix, buildOldTimetable, type OldLesson, type OldTimetablePreview } from '../lib/timetableOldImport';
 import type { TimetableScenario } from '../lib/smartTimetable';
 import { completeTeachersFromAssignments, validateReviewedLessons, type TimetableRecognition } from '../lib/timetableRecognition';
@@ -27,8 +27,9 @@ async function readMatrices(file:File):Promise<{name:string;rows:unknown[][]}[]>
   const XLSX=await import('xlsx');const w=XLSX.read(await file.arrayBuffer(),{type:'array'});
   return w.SheetNames.map(name=>({name,rows:XLSX.utils.sheet_to_json<unknown[]>(w.Sheets[name],{header:1,defval:'',raw:false,blankrows:false})}));
 }
-export default function TimetableOldImportPanel({scenario,onApply,onAssignmentImport}:{scenario:TimetableScenario;onApply:(preview:OldTimetablePreview)=>void;onAssignmentImport:()=>void}){
-  const [file,setFile]=useState<File|null>(null),[official,setOfficial]=useState<File|null>(null),[numbering,setNumbering]=useState<'absolute'|'session'>('absolute');
+export default function TimetableOldImportPanel({scenario,onStart}:{scenario:TimetableScenario;onStart:(preview:OldTimetablePreview|null,official:TimetableImportRow[]|undefined,command:string)=>string|undefined}){
+  const [file,setFile]=useState<File|null>(null),[official,setOfficial]=useState<File|null>(null),[numbering,setNumbering]=useState<'absolute'|'session'>('session');
+  const [command,setCommand]=useState(''),[replaceConfirmed,setReplaceConfirmed]=useState(false);
   const [preview,setPreview]=useState<OldTimetablePreview|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[confirmed,setConfirmed]=useState(false);
   const [tableName,setTableName]=useState(''), [sheetNames,setSheetNames]=useState<string[]>([]);
   const ref=useRef<HTMLInputElement>(null);
@@ -83,18 +84,33 @@ export default function TimetableOldImportPanel({scenario,onApply,onAssignmentIm
     setReviewed(false);setPreview(null);setConfirmed(false);setError('');
   };
   const recheck=async()=>{if(!recognition||!reviewed)return;setBusy(true);setPreview(null);setConfirmed(false);setError('');try{await prepare(recognition.lessons);}catch(e){setError(e instanceof Error?e.message:'Dữ liệu chưa hợp lệ.');}finally{setBusy(false);}};
+  const start=async()=>{
+    if(file){await analyze();return;}
+    setError('');
+    if(official&&!replaceConfirmed){setError('Vui lòng xác nhận thay dữ liệu bằng bảng phân công mới.');return;}
+    setBusy(true);setStage('Kiểm tra dữ liệu và ràng buộc…');
+    try{const issue=onStart(null,await readOfficial(),command);if(issue)setError(issue);}
+    catch(e){setError(e instanceof Error?e.message:'Chưa thể xếp lịch.');}
+    finally{setBusy(false);setStage('');}
+  };
   const template=async()=>{const XLSX=await import('xlsx');const w=XLSX.utils.book_new();XLSX.utils.book_append_sheet(w,XLSX.utils.aoa_to_sheet([['Thứ','Buổi','Tiết','6A','6B'],['Thứ Hai','Sáng',1,'Toán · Nguyễn Văn A','Văn · Trần Thị B'],['Thứ Hai','Sáng',2,'Văn · Trần Thị B','Toán · Nguyễn Văn A']]),'TKB');XLSX.writeFile(w,'Mau_TKB_cu.xlsx');};
   return <section className="tt-panel mb-4 border-indigo-200 bg-indigo-50/40">
-    <div className="mb-4 flex items-center gap-3"><Bot className="h-8 w-8 text-indigo-600"/><div><h3>AI Agent · Tạo lịch từ thời khóa biểu cũ</h3><p>Nhập lịch gốc → kiểm tra dữ liệu → khai báo thay đổi → xếp lại ưu tiên giữ lịch.</p></div></div>
+    <div className="mb-4 flex items-center gap-3"><Bot className="h-8 w-8 text-indigo-600"/><div><h3>AI Agent · Tạo thời khóa biểu</h3><p>Nhập dữ liệu → phân tích ràng buộc → tối ưu → kiểm tra độc lập.</p></div></div>
     <div className="grid gap-3 md:grid-cols-2">
-      <div className="rounded-xl border border-dashed border-indigo-300 bg-white p-4"><b>Tải thời khóa biểu cũ</b><p>Excel, CSV, Word DOCX, PDF, ảnh PNG/JPG/WebP</p><input ref={ref} type="file" accept=".xlsx,.xls,.csv,.docx,.pdf,.png,.jpg,.jpeg,.webp" disabled={busy} onChange={e=>{setFile(e.target.files?.[0]||null);setSheetNames([]);setTableName('');clear();}} className="mt-3 w-full text-sm"/><button className="tt-button mt-3" type="button" disabled={busy} onClick={()=>void template()}><FileDown size={15}/>Tải mẫu bảng TKB</button></div>
-      <div className="rounded-xl border border-slate-200 bg-white p-4"><b>Bảng phân công chuyên môn (nếu có)</b><p>Excel theo mẫu phân công của hệ thống.</p><input type="file" accept=".xlsx,.xls" disabled={busy} onChange={e=>{setOfficial(e.target.files?.[0]||null);clear();}} className="mt-3 w-full text-sm"/><button className="tt-button mt-3" type="button" disabled={busy} onClick={onAssignmentImport}>Chỉ nhập PCCM</button></div>
+      <div className="rounded-xl border border-dashed border-indigo-300 bg-white p-4"><b>1. Thời khóa biểu cũ (nếu có)</b><p>Excel, CSV, Word DOCX, PDF, ảnh PNG/JPG/WebP</p><input ref={ref} type="file" accept=".xlsx,.xls,.csv,.docx,.pdf,.png,.jpg,.jpeg,.webp" disabled={busy} onChange={e=>{setFile(e.target.files?.[0]||null);setSheetNames([]);setTableName('');clear();}} className="mt-3 w-full text-sm"/><button className="tt-button mt-3" type="button" disabled={busy} onClick={()=>void template()}><FileDown size={15}/>Tải mẫu bảng TKB</button></div>
+      <div className="rounded-xl border border-slate-200 bg-white p-4"><b>2. Phân công chuyên môn (nếu có)</b><p>Excel theo mẫu phân công của hệ thống.</p><input type="file" accept=".xlsx,.xls" disabled={busy} onChange={e=>{setOfficial(e.target.files?.[0]||null);setReplaceConfirmed(false);clear();}} className="mt-3 w-full text-sm"/>{official&&!file&&<label className="mt-3 flex gap-2 text-xs"><input type="checkbox" checked={replaceConfirmed} onChange={e=>setReplaceConfirmed(e.target.checked)}/>Thay dữ liệu hiện tại bằng PCCM mới</label>}</div>
     </div>
-    <div className="mt-4 rounded-lg border border-indigo-100 bg-white p-3 text-sm text-slate-700"><b>AI kết nối tự động · không cần nhập API key</b><p className="mt-1 text-xs">Khi bấm phân tích, Excel/Word đúng cấu trúc được đọc ngay trên thiết bị; nếu cần nhận diện PDF, ảnh hoặc bảng phức tạp, hệ thống tự gửi phần nội dung cần xử lý đến Google Gemini qua Firebase AI Logic. Chỉ chọn tệp mà bạn được phép gửi để xử lý; không đưa dữ liệu riêng tư không cần thiết vào tệp.</p></div>
-    <div className="mt-4 flex flex-wrap gap-3 items-center"><label className="text-sm font-semibold">Cách ghi tiết <select disabled={busy} value={numbering} onChange={e=>{setNumbering(e.target.value as 'absolute'|'session');clear();}} className="ml-2 rounded border px-2 py-2"><option value="absolute">Liên tục cả ngày (1–10)</option><option value="session">Đánh lại từ 1 mỗi buổi</option></select></label>
-    {sheetNames.length>1&&<label className="text-sm font-semibold">Bảng <select disabled={busy} value={tableName} onChange={e=>{setTableName(e.target.value);clear();}} className="rounded border p-2"><option value="">Chọn bảng</option>{sheetNames.map(n=><option key={n}>{n}</option>)}</select></label>}
-    <button type="button" className="tt-button primary" disabled={!file||busy} onClick={()=>void analyze()}><Upload size={15}/>{busy?(stage||'Đang kiểm định…'):'Phân tích TKB tự động bằng AI'}</button></div>
-    <p className="mt-2 text-xs">Khung hiện tại: {scenario.daysPerWeek||5} ngày, {scenario.periodsPerDay} tiết/ngày, {scenario.morningPeriods??5} tiết sáng. Chọn đúng loại và cấu hình TKB trước khi nhập. Ô bảng cần ghi rõ Môn · Giáo viên [· Phòng]. PDF/ảnh được AI xử lý tự động khi dịch vụ khả dụng. Không suy đoán tên GV. Word .doc cũ cần lưu thành .docx.</p>
+    <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
+      <label htmlFor="workflow-constraints" className="block font-bold">3. Ràng buộc và yêu cầu xếp lịch (nếu có)</label>
+      <textarea id="workflow-constraints" rows={5} maxLength={4000} value={command} disabled={busy} onChange={e=>setCommand(e.target.value)} className="mt-3 w-full resize-y rounded-lg border border-slate-300 p-3 text-sm" placeholder={'Ví dụ: Giáo viên Nguyễn Văn A nghỉ thứ Ba\nLớp 6A không học sáng thứ Sáu\nGiáo viên Trần Thị B dạy tối đa 4 tiết mỗi ngày'}/>
+      <p className="mt-2 text-xs">Mỗi dòng một yêu cầu, tối đa 30 dòng. Không nhập tệp mới thì sử dụng dữ liệu đang có. Ưu tiên giữ lịch cũ; yêu cầu chưa hỗ trợ sẽ được báo rõ.</p>
+    </div>
+    <details className="mt-3 rounded-lg border border-slate-200 bg-white p-3"><summary className="cursor-pointer text-xs font-semibold">Tùy chọn nhận diện tài liệu</summary>
+      <div className="mt-3 flex flex-wrap gap-3 items-center"><label className="text-sm font-semibold">Cách ghi tiết <select disabled={busy} value={numbering} onChange={e=>{setNumbering(e.target.value as 'absolute'|'session');clear();}} className="ml-2 rounded border px-2 py-2"><option value="session">Đánh lại từ 1 mỗi buổi</option><option value="absolute">Liên tục cả ngày</option></select></label></div>
+      <p className="mt-2 text-xs">Khung hiện tại: {scenario.daysPerWeek||5} ngày, {scenario.periodsPerDay} tiết/ngày. PDF, ảnh hoặc bảng phức tạp được gửi đến Gemini qua Firebase AI Logic nếu dịch vụ khả dụng. Chỉ tải dữ liệu được phép xử lý.</p>
+    </details>
+    {sheetNames.length>1&&<label className="mt-3 block text-sm font-semibold">Chọn bảng toàn trường <select disabled={busy} value={tableName} onChange={e=>{setTableName(e.target.value);clear();}} className="rounded border p-2"><option value="">Chọn bảng</option>{sheetNames.map(n=><option key={n}>{n}</option>)}</select></label>}
+    <div className="mt-5 flex items-center gap-3"><button type="button" className="tt-button primary !px-6 !py-3" disabled={busy} onClick={()=>void start()}><Bot size={18}/>{busy?(stage||'Đang kiểm định…'):file?'AI phân tích và tạo lịch':'AI tạo thời khóa biểu'}</button><span className="text-xs text-slate-500">Tự kiểm tra trước khi cho phép xuất lịch.</span></div>
     {error&&<p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 !text-rose-800">{error}</p>}
     {recognition&&<div className="mt-4 rounded-xl border border-indigo-200 bg-white p-4">
       <h3>Nhận diện AI · đối chiếu tài liệu gốc</h3><p>{recognition.lessons.length} dòng · {recognition.issues.length} vấn đề do AI báo. AI có thể đọc sai hoặc thiếu; kiểm tra đầy đủ trước khi sử dụng.</p>
@@ -108,6 +124,6 @@ export default function TimetableOldImportPanel({scenario,onApply,onAssignmentIm
     <div className="max-h-52 overflow-auto my-3"><table className="w-full text-left text-xs"><thead><tr>{['Thứ','Tiết','Lớp','Môn','GV','Phòng'].map(x=><th className="p-2" key={x}>{x}</th>)}</tr></thead><tbody>{preview.lessons.map((l,i)=><tr key={i} className="border-t">{[l.day===6?'CN':l.day+2,l.period,l.classroom,l.subject,l.teacher,l.room].map((v,j)=><td key={j} className="p-2">{v}</td>)}</tr>)}</tbody></table></div>
     {preview.warnings.map((w,i)=><p key={i} className="text-xs !text-amber-800">{w}</p>)}
     <label className="my-3 flex gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>Tôi đã kiểm tra số tiết, tên giáo viên và cấu hình; đồng ý thay dữ liệu hiện tại bằng lịch gốc. Các ràng buộc chưa xác minh cần khai báo lại.</label>
-    <button type="button" className="tt-button green" disabled={!confirmed||busy||Boolean(recognition&&!reviewed)} onClick={()=>{onApply(preview);setPreview(null);setConfirmed(false);setRecognition(null);setReviewed(false);}}>Dùng TKB này và mở AI Agent</button></div>}
+    <button type="button" className="tt-button green" disabled={!confirmed||busy||Boolean(recognition&&!reviewed)} onClick={()=>{const issue=onStart(preview,undefined,command);if(issue){setError(issue);return;}setPreview(null);setConfirmed(false);setRecognition(null);setReviewed(false);}}>Xác nhận dữ liệu và tự động xếp lịch</button></div>}
   </section>;
 }
