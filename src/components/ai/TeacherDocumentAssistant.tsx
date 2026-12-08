@@ -35,6 +35,7 @@ export interface TeacherDocumentAssistantProps {
   description?: string;
   initialDocumentType?: string;
   exportMode?: TeacherDocumentExportMode;
+  unifiedWorkspace?: boolean;
 }
 
 function readGuestTrialCount(): number {
@@ -71,8 +72,10 @@ export default function TeacherDocumentAssistant({
   description = 'Chọn sách → môn → lớp → tải KHGD/PPCT/giáo án hiện có → AI phân tích → giáo viên duyệt → tích hợp → tải kết quả Word.',
   initialDocumentType = 'KHGD / Phụ lục III',
   exportMode = 'integrated-document',
+  unifiedWorkspace = false,
 }: TeacherDocumentAssistantProps) {
   const [mode, setMode] = useState<TeacherIntegrationMode>(initialMode);
+  const [workspaceExport, setWorkspaceExport] = useState<TeacherDocumentExportMode>(exportMode);
   const [book, setBook] = useState('Kết nối tri thức với cuộc sống');
   const [subject, setSubject] = useState('Toán');
   const [grade, setGrade] = useState('8');
@@ -92,7 +95,19 @@ export default function TeacherDocumentAssistant({
   const isSignedIn = Boolean(auth.currentUser);
   const guestTrialExhausted = !isSignedIn && guestTrialCount >= GUEST_TRIAL_LIMIT;
   const detection = documentAnalysis?.columnDetection[mode];
-  const isCompetencyTable = exportMode === 'competency-table';
+  const isCompetencyTable = (unifiedWorkspace ? workspaceExport : exportMode) === 'competency-table';
+  const busy = isReading || isAnalyzing || isExporting;
+  function changeWorkspaceMode(value: string) {
+    if (busy) return;
+    if (suggestions.length && !window.confirm('Đổi nội dung tích hợp? Các đề xuất hiện tại sẽ bị xóa; tệp Word và thông tin hồ sơ vẫn được giữ.')) return;
+    const table = value === 'competency-table';
+    setMode(table ? 'ai-competency' : value as TeacherIntegrationMode);
+    setWorkspaceExport(table ? 'competency-table' : 'integrated-document');
+    setSuggestions([]);
+    setMessage('');
+    setError('');
+    setSourceLabel('');
+  }
 
   const handleFile = async (selected: File | null) => {
     setFile(selected);
@@ -220,7 +235,16 @@ export default function TeacherDocumentAssistant({
           </div>
         </div>
 
-        {!lockedMode && (
+        {unifiedWorkspace ? (
+          <div className="mb-5 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4">
+            <label htmlFor="teacher-integration-task" className="text-sm font-semibold text-slate-800">Nội dung cần thực hiện</label>
+            <select id="teacher-integration-task" disabled={busy} value={isCompetencyTable ? 'competency-table' : mode} onChange={event => changeWorkspaceMode(event.target.value)} className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm disabled:opacity-60 focus:border-indigo-500 focus:outline-none">
+              {INTEGRATION_MODES.filter(item => item.id !== 'ai-lesson-plan').map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+              <option value="competency-table">Xuất bảng tích hợp NL AI riêng</option>
+            </select>
+            <p className="mt-2 text-xs leading-5 text-slate-600">Giữ nguyên tài liệu, bộ sách, môn và lớp khi đổi nội dung. AI sẽ phân tích lại theo lựa chọn mới.</p>
+          </div>
+        ) : !lockedMode && (
           <div className="grid gap-3 md:grid-cols-3">
             {INTEGRATION_MODES.map(item => (
               <button
@@ -236,7 +260,7 @@ export default function TeacherDocumentAssistant({
           </div>
         )}
 
-        <div className={`${lockedMode ? '' : 'mt-5 '}grid gap-4 sm:grid-cols-2 lg:grid-cols-4`}>
+        <div className={`${lockedMode || unifiedWorkspace ? '' : 'mt-5 '}grid gap-4 sm:grid-cols-2 lg:grid-cols-4`}>
           <label className="text-sm font-medium text-slate-700">Bộ sách
             <select value={book} onChange={event => setBook(event.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 outline-none focus:border-indigo-500">
               <option>Kết nối tri thức với cuộc sống</option><option>Cánh Diều</option><option>Chân trời sáng tạo</option><option>Khác</option>
