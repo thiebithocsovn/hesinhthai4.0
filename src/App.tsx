@@ -445,8 +445,8 @@ export default function App() {
             AI Giáo viên
           </h1>
         </header>
-        <div className="flex-1 overflow-hidden p-4 md:p-8">
-          <div className="max-w-4xl mx-auto h-full">
+        <div className="flex-1 min-h-0 min-w-0 overflow-hidden p-3 sm:p-5 lg:px-8 lg:py-5">
+          <div className="mx-auto h-full min-h-0 w-full max-w-[1800px]">
             <AIChatbot />
           </div>
         </div>
