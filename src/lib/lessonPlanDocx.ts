@@ -13,8 +13,8 @@ function paragraph(text: string, style='Normal') {
 function activityTable(rows:[string,string][]):string{
  const border='<w:tblBorders>'+['top','left','bottom','right','insideH','insideV'].map(k=>'<w:'+k+' w:val="single" w:sz="6" w:color="000000"/>').join('')+'</w:tblBorders>';
  const cell=(text:string,width:number,header:boolean)=>'<w:tc><w:tcPr><w:tcW w:w="'+width+'" w:type="dxa"/><w:vAlign w:val="top"/>'+(header?'<w:shd w:fill="E7E6E6"/>':'')+'</w:tcPr>'+paragraph(text,header?'TableHeader':'TableText')+'</w:tc>';
- const row=(cells:[string,string],header=false)=>'<w:tr>'+(header?'<w:trPr><w:tblHeader/></w:trPr>':'')+cell(cells[0],4540,header)+cell(cells[1],4540,header)+'</w:tr>';
- return '<w:tbl><w:tblPr><w:tblW w:w="9080" w:type="dxa"/><w:tblLayout w:type="fixed"/>'+border+'<w:tblCellMar><w:top w:w="80" w:type="dxa"/><w:left w:w="100" w:type="dxa"/><w:bottom w:w="80" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="4540"/><w:gridCol w:w="4540"/></w:tblGrid>'+row(['HOẠT ĐỘNG CỦA GV VÀ HS','SẢN PHẨM DỰ KIẾN VÀ ĐÁNH GIÁ'],true)+rows.map(r=>row(r)).join('')+'</w:tbl>';
+ const row=(cells:[string,string],header=false)=>'<w:tr>'+(header?'<w:trPr><w:tblHeader/></w:trPr>':'')+cell(cells[0],4535,header)+cell(cells[1],4535,header)+'</w:tr>';
+ return '<w:tbl><w:tblPr><w:tblW w:w="9070" w:type="dxa"/>'+border+'<w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="80" w:type="dxa"/><w:left w:w="100" w:type="dxa"/><w:bottom w:w="80" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="4535"/><w:gridCol w:w="4535"/></w:tblGrid>'+row(['HOẠT ĐỘNG CỦA GV VÀ HS','SẢN PHẨM DỰ KIẾN VÀ ĐÁNH GIÁ'],true)+rows.map(r=>row(r)).join('')+'</w:tbl>';
 }
 export async function createLessonPlanDocx(title: string, metadata: string[], sections: LessonSection[]): Promise<Blob> {
   const zip = new JSZip();
