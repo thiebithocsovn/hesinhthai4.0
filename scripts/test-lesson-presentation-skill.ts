@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {parseLessonSlides,type LessonPresentationInput} from '../src/lib/lessonPresentationSkill';
+const input:LessonPresentationInput={title:'Hình tam giác',subject:'Toán',grade:'5',periods:'1',sections:[{heading:'III. Tiến trình dạy học',content:'Nhận biết đáy và đường cao. Thực hành tính diện tích hình tam giác. Vận dụng vào thực tế.'}],sources:[]};
+const slide={title:'Đáy và đường cao',phase:'Hình thành kiến thức',evidence:'Nhận biết đáy và đường cao.',points:['Xác định đáy và đường cao.'],notes:'Giáo viên hướng dẫn quan sát.',layout:'content',mediaKind:'none',mediaQuery:''};
+const data={slides:[slide,{...slide,evidence:'Thực hành tính diện tích hình tam giác.'},{...slide,evidence:'Vận dụng vào thực tế.'}]};
+assert.equal(parseLessonSlides(JSON.stringify(data),input).length,3);
+assert.throws(()=>parseLessonSlides(JSON.stringify({slides:[slide,slide,{...slide,evidence:'Nguồn không tồn tại'}]}),input));
+assert.throws(()=>parseLessonSlides(JSON.stringify({slides:[slide,slide,{...slide,points:['x'.repeat(146)]}]}),input));
+assert.throws(()=>parseLessonSlides(JSON.stringify({slides:[slide]}),input));
+console.log('Lesson slide parser: 4 structural checks passed.');
