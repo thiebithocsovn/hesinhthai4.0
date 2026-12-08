@@ -26,7 +26,7 @@ export default function LessonPresentationAgent({input}:{input:LessonPresentatio
   <p className="mb-2 text-xs font-bold uppercase tracking-wide opacity-80 sm:text-sm">{slide.phase}</p>
   <h3 className="mb-3 break-words text-xl font-extrabold sm:text-3xl lg:text-4xl">{slide.title}</h3>
   <div className={'grid flex-1 items-start gap-4 '+(slide.asset?'grid-cols-1 sm:grid-cols-2':'grid-cols-1')}>
-   <ul className="space-y-2 pl-5 text-sm leading-snug sm:text-xl lg:text-2xl">{slide.points.map((p,i)=><li className="list-disc break-words" key={i}>{p}</li>)}</ul>
+   {!slide.asset&&(['comparison','summary','process'].includes(slide.layout))&&slide.points.length>=2&&(slide.layout!=='comparison'||slide.points.length===2)?<div className="grid gap-3 sm:grid-cols-2">{slide.points.map((p,i)=><div key={i} className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-slate-900 sm:p-5"><p className="mb-2 text-xs font-bold text-indigo-700">{slide.layout==='process'?String(i+1).padStart(2,'0'):slide.layout==='comparison'?'ĐỐI CHIẾU':'GHI NHỚ'}</p><p className="break-words text-sm sm:text-xl">{p}</p></div>)}</div>:<ul className={'space-y-2 pl-5 text-sm leading-snug sm:text-xl lg:text-2xl '+(slide.layout==='task'?'rounded-xl bg-emerald-50 p-4 pl-9 text-slate-900':'')}>{slide.points.map((p,i)=><li className="list-disc break-words" key={i}>{p}</li>)}</ul>}
    {slide.asset&&<div className="min-w-0">
     {slide.asset.kind==='image'&&slide.asset.data&&<img src={slide.asset.data} alt={slide.asset.title} className="mx-auto max-h-40 w-full rounded-lg object-contain sm:max-h-72"/>}
     {slide.asset.kind==='video'&&slide.asset.data&&<video controls preload="metadata" src={slide.asset.data} className="max-h-72 w-full rounded-lg"/>}
