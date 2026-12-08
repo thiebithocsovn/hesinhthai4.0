@@ -1,6 +1,7 @@
-import React, { useRef, useState } from 'react';
+import React, { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import { LESSON_SKILLS, skillInstructions, auditLesson, validateLessonDocx } from '../../lib/lessonAgentSkills';
 import { auth } from '../../firebase';
+const LessonPresentationAgent = lazy(() => import('./LessonPresentationAgent'));
 
 type Section = { heading: string; content: string };
 type Source = { title: string; uri: string };
@@ -132,11 +133,13 @@ export default function LessonPlanAgent() {
   const [busy,setBusy]=useState('');
   const [error,setError]=useState('');
   const [approved,setApproved]=useState(false);
+  const [autoSlides,setAutoSlides]=useState(true);
   const [batch,setBatch]=useState<Record<string,Result>>({});
   const [failures,setFailures]=useState<Record<string,string>>({});
   const [batchApproved,setBatchApproved]=useState(false);
   const stop=useRef(false);
   const row=plan?.rows.find(r=>r.id===selected);
+  const presentationInput=useMemo(()=>row&&result?{title:row.title,subject:result.identity.subject,grade:result.identity.grade,periods:row.periods,sections:result.sections,sources:result.research?.sources||[]}:null,[row,result]);
   const reset=()=>{setResult(null);setApproved(false);setError('');};
   const run=async(label:string,work:()=>Promise<void>)=>{
     setError('');setBusy(label);
@@ -305,9 +308,11 @@ export default function LessonPlanAgent() {
         {row&&auditLesson(result.sections,row.integration).map(check=><div key={check.id} className="rounded-lg border p-2 text-xs"><strong>{check.status} · {check.label}</strong><p>{check.detail}</p></div>)}
         {result.sections.map((s,i)=><label key={i} className="block text-sm font-semibold">{s.heading}<textarea rows={8} className={field+' font-normal'} value={s.content} onChange={e=>{const updated={...result,sections:result.sections.map((v,j)=>j===i?{...v,content:e.target.value}:v)};setResult(updated);if(row)setBatch(old=>({...old,[row.id]:updated}));setApproved(false);setBatchApproved(false);}}/></label>)}
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}/>Đã kiểm tra nội dung, mã tích hợp, yêu cầu cần đạt và các lưu ý.</label>
+        <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={autoSlides} onChange={e=>setAutoSlides(e.target.checked)}/>Tự động tạo bài trình chiếu PowerPoint sau khi tôi duyệt KHBD (dùng Gemini và tìm học liệu công khai theo từ khóa bài học).</label>
         <button type="button" className={action} disabled={!approved||!row||auditLesson(result.sections,row.integration).some(x=>x.status==='FAIL')} onClick={exportDoc}>Xuất Word A4 (.docx)</button>
       </section>}
     </fieldset>
+    {approved&&autoSlides&&presentationInput&&row&&result&&!auditLesson(result.sections,row.integration).some(x=>x.status==='FAIL')&&<Suspense fallback={<p className="rounded-xl bg-indigo-50 p-3 text-sm text-indigo-800">Đang mở AI Presentation Agent…</p>}><LessonPresentationAgent key={row.id} input={presentationInput}/></Suspense>}
     {busy&&<p role="status" className="rounded-xl bg-indigo-50 p-3 text-indigo-800">{busy}… <button type="button" className="ml-3 underline" onClick={()=>{stop.current=true;}}>Dừng sau bài hiện tại</button></p>}
     {error&&<p role="alert" className="rounded-xl bg-red-50 p-3 text-red-800">{error}</p>}
   </div>;
