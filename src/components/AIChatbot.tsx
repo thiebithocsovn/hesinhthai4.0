@@ -1,221 +1,111 @@
 import React, { lazy, Suspense, useState } from 'react';
-import {
-  Accessibility,
-  ArrowLeft,
-  Brain,
-  FileSpreadsheet,
-  FileText,
-  Layers3,
-  Lightbulb,
-  Loader2,
-  MonitorCog,
-  Sparkles,
-} from 'lucide-react';
+import { ArrowRight, BookOpen, Brain, FileText, House, Layers3, Lightbulb, Loader2, Sparkles } from 'lucide-react';
 
 const TeacherDocumentAssistant = lazy(() => import('./ai/TeacherDocumentAssistant'));
 const SchoolCounselingAssistant = lazy(() => import('./ai/SchoolCounselingAssistant'));
 const StructuredDraftAssistant = lazy(() => import('./ai/StructuredDraftAssistant'));
 const LessonPlanAgent = lazy(() => import('./ai/LessonPlanAgent'));
 
-type AiArea = 'education' | 'counseling';
-type EducationModuleId =
-  | 'digital-competency'
-  | 'ai-competency'
-  | 'digital-ai'
-  | 'inclusive-education'
-  | 'integrated'
-  | 'lesson-plan-agent'
-  | 'ai-lesson-plan'
-  | 'ai-competency-table'
-  | 'skkn';
+type Area = 'home' | 'lesson' | 'integration' | 'innovation' | 'counseling';
+type LessonKind = 'lesson-plan-agent' | 'ai-lesson-plan';
 
-type DocumentMode =
-  | 'digital-competency'
-  | 'ai-competency'
-  | 'digital-ai'
-  | 'inclusive-education'
-  | 'integrated';
-
-interface EducationModuleDefinition {
-  id: EducationModuleId;
-  title: string;
-  description: string;
-  badge: string;
-  icon: React.ComponentType<{ className?: string }>;
-  documentMode?: DocumentMode;
-}
-
-const EDUCATION_MODULES: EducationModuleDefinition[] = [
-  {
-    id: 'lesson-plan-agent',
-    title: 'Xây dựng kế hoạch bài dạy',
-    description: 'Chỉ tải Phụ lục III và giáo án cũ (nếu có). AI tự nhận diện bài, tìm học liệu, tích hợp, kiểm định và xuất Word A4.',
-    badge: 'AI Agent',
-    icon: FileText,
-  },
-  {
-    id: 'digital-competency',
-    title: 'Tích hợp Năng lực số',
-    description: 'Chọn sách → môn → lớp → tải KHGD/PPCT/giáo án hiện có → AI phân tích → duyệt → tích hợp đúng cột → tải Word.',
-    badge: 'NLS',
-    icon: MonitorCog,
-    documentMode: 'digital-competency',
-  },
-  {
-    id: 'ai-competency',
-    title: 'Tích hợp Năng lực AI',
-    description: 'Phân tích hồ sơ hiện có, đề xuất NL AI đúng bài và chèn vào cột phù hợp sau khi giáo viên duyệt.',
-    badge: 'NL AI',
-    icon: Brain,
-    documentMode: 'ai-competency',
-  },
-  {
-    id: 'digital-ai',
-    title: 'Tích hợp NLS + AI',
-    description: 'Phân tích đồng thời Năng lực số và Năng lực AI, tránh chèn lặp hoặc gượng ép.',
-    badge: 'NLS + AI',
-    icon: Layers3,
-    documentMode: 'digital-ai',
-  },
-  {
-    id: 'inclusive-education',
-    title: 'Giáo dục hòa nhập',
-    description: 'Đề xuất điều chỉnh hoạt động, hỗ trợ trực quan và cách tiếp cận phù hợp học sinh khuyết tật.',
-    badge: 'Hòa nhập',
-    icon: Accessibility,
-    documentMode: 'inclusive-education',
-  },
-  {
-    id: 'integrated',
-    title: 'Tích hợp tổng hợp',
-    description: 'Rà soát hồ sơ và đề xuất nội dung tích hợp phù hợp với từng bài, từng hoạt động.',
-    badge: 'Tổng hợp',
-    icon: Sparkles,
-    documentMode: 'integrated',
-  },
-  {
-    id: 'ai-lesson-plan',
-    title: 'Giáo án / Chuyên đề AI',
-    description: 'Soạn dự thảo kế hoạch bài dạy AI với tiến trình, đánh giá, an toàn và đạo đức AI.',
-    badge: 'KHBD AI',
-    icon: FileText,
-  },
-  {
-    id: 'ai-competency-table',
-    title: 'Bảng tích hợp NL AI vào KHGD',
-    description: 'Tải KHGD → AI chọn bài phù hợp → giáo viên duyệt → xuất bảng Word riêng gồm Bài/chủ đề, YCCĐ, mã NL AI và nội dung tích hợp.',
-    badge: 'Bảng NL AI',
-    icon: FileSpreadsheet,
-    documentMode: 'ai-competency',
-  },
-  {
-    id: 'skkn',
-    title: 'Sáng kiến kinh nghiệm (SKKN)',
-    description: 'Tạo bản dự thảo theo thực trạng, giải pháp và minh chứng thật; không tự bịa số liệu.',
-    badge: 'SKKN',
-    icon: Lightbulb,
-  },
-];
+const AREAS = [
+  { id: 'lesson', title: 'Soạn giảng', description: 'Xây dựng kế hoạch bài dạy từ Phụ lục III hoặc soạn giáo án, chuyên đề AI.', icon: BookOpen },
+  { id: 'integration', title: 'Tích hợp hồ sơ', description: 'Năng lực số, năng lực AI, hòa nhập, tích hợp tổng hợp và bảng NL AI riêng.', icon: Layers3 },
+  { id: 'innovation', title: 'Sáng kiến kinh nghiệm', description: 'Xây dựng dự thảo SKKN từ thực trạng, giải pháp và minh chứng thực tế.', icon: Lightbulb },
+  { id: 'counseling', title: 'Tư vấn học đường', description: 'Trao đổi và tham khảo hướng hỗ trợ học sinh an toàn, phù hợp.', icon: Brain },
+] as const;
 
 function ModuleLoading() {
-  return (
-    <div className="flex min-h-[360px] items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-600 shadow-sm">
-      <div className="flex items-center gap-2 text-sm font-medium">
-        <Loader2 className="h-5 w-5 animate-spin text-indigo-600" />
-        Đang tải mô-đun AI cần dùng...
-      </div>
-    </div>
-  );
+  return <div role="status" className="flex min-h-[280px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-sm text-slate-600">
+    <Loader2 className="h-5 w-5 animate-spin text-indigo-600" /> Đang mở không gian làm việc…
+  </div>;
 }
 
 export default function AIChatbot() {
-  const [activeArea, setActiveArea] = useState<AiArea>('education');
-  const [selectedModule, setSelectedModule] = useState<EducationModuleId | null>(null);
+  const [area, setArea] = useState<Area>('home');
+  const [lesson, setLesson] = useState<LessonKind>('lesson-plan-agent');
+  const [edited, setEdited] = useState(false);
+  const current = AREAS.find(item => item.id === area);
 
-  const module = EDUCATION_MODULES.find(item => item.id === selectedModule) || null;
-
-  const renderEducationModule = () => {
-    if (!module) return null;
-
-    if (module.id === 'lesson-plan-agent') return <LessonPlanAgent key={module.id} />;
-    if (module.id === 'ai-lesson-plan') return <StructuredDraftAssistant key={module.id} kind="ai-lesson-plan" />;
-    if (module.id === 'skkn') return <StructuredDraftAssistant key={module.id} kind="skkn" />;
-
-    const isCompetencyTable = module.id === 'ai-competency-table';
-    return (
-      <TeacherDocumentAssistant
-        key={module.id}
-        initialMode={module.documentMode || 'digital-competency'}
-        lockedMode
-        heading={module.title}
-        initialDocumentType="KHGD / Phụ lục III"
-        exportMode={isCompetencyTable ? 'competency-table' : 'integrated-document'}
-        description={isCompetencyTable
-          ? 'Chọn sách → môn → lớp → tải KHGD dạng DOCX → AI phân tích → giáo viên duyệt mã/YCCĐ/nội dung → xuất Bảng NL AI Word riêng.'
-          : `${module.description} AI chỉ đề xuất; giáo viên quyết định nội dung cuối cùng.`}
-      />
-    );
-  };
+  function canLeave() {
+    return !edited || window.confirm('Chuyển công việc? Nội dung chưa xuất hoặc chưa lưu trong công việc hiện tại có thể bị mất.');
+  }
+  function openArea(next: Area) {
+    if (next === area || !canLeave()) return;
+    setArea(next);
+    setEdited(false);
+  }
+  function openLesson(next: LessonKind) {
+    if (next === lesson || !canLeave()) return;
+    setLesson(next);
+    setEdited(false);
+  }
+  const navClass = (active: boolean) => 'flex min-h-11 shrink-0 items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-indigo-500 ' +
+    (active ? 'bg-indigo-50 text-indigo-800 ring-1 ring-inset ring-indigo-200' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900');
 
   return (
-    <div className="h-full min-h-0 w-full overflow-y-auto overflow-x-hidden pb-16 sm:pb-10">
-      <div className="mb-4 rounded-2xl bg-gradient-to-r from-indigo-700 via-violet-700 to-blue-700 p-4 sm:p-5 lg:p-6 text-white shadow-lg">
-        <div className="flex items-start gap-3">
-          <div className="rounded-2xl bg-white/15 p-3"><Brain className="h-7 w-7" /></div>
-          <div>
-            <h1 className="text-2xl font-extrabold">AI Giáo viên</h1>
-            <p className="mt-1 max-w-3xl text-sm leading-6 text-indigo-100">
-              Bộ AI giáo dục chuyên biệt cho công việc giáo viên Việt Nam. Kiến trúc dùng gì tải nấy: mô-đun, Document Engine và Gemini chỉ tải khi thực sự sử dụng.
-            </p>
-          </div>
+    <div className="flex h-full min-h-0 min-w-0 flex-col gap-3 overflow-hidden text-slate-900 lg:flex-row lg:gap-4" data-teacher-ai-workspace>
+      <aside className="shrink-0 rounded-xl border border-slate-200 bg-white p-2 lg:flex lg:w-64 lg:flex-col lg:p-3">
+        <div className="hidden items-center gap-3 px-2 py-3 lg:flex">
+          <div className="rounded-xl bg-indigo-600 p-2.5 text-white"><Sparkles className="h-5 w-5" /></div>
+          <div><p className="text-sm font-bold">Edu AI</p><p className="text-xs text-slate-500">Không gian giáo viên</p></div>
         </div>
-        <div className="mt-5 flex flex-wrap gap-2">
-          <button type="button" onClick={() => { setActiveArea('education'); setSelectedModule(null); }} className={`flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${activeArea === 'education' ? 'bg-white text-indigo-700' : 'bg-white/10 text-white hover:bg-white/20'}`}>
-            <Sparkles className="h-4 w-4" />AI giáo dục
-          </button>
-          <button type="button" onClick={() => { setActiveArea('counseling'); setSelectedModule(null); }} className={`flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${activeArea === 'counseling' ? 'bg-white text-indigo-700' : 'bg-white/10 text-white hover:bg-white/20'}`}>
-            <Brain className="h-4 w-4" />Tư vấn học đường
-          </button>
-        </div>
-      </div>
+        <nav aria-label="Công việc AI giáo viên" className="flex gap-1 overflow-x-auto pb-1 lg:mt-3 lg:flex-col lg:overflow-visible lg:pb-0">
+          <button type="button" aria-current={area === 'home' ? 'page' : undefined} onClick={() => openArea('home')} className={navClass(area === 'home')}><House className="h-4 w-4 shrink-0" /> Tổng quan</button>
+          {AREAS.map(item => <button type="button" key={item.id} aria-current={area === item.id ? 'page' : undefined} onClick={() => openArea(item.id)} className={navClass(area === item.id)}>
+            <item.icon className="h-4 w-4 shrink-0" /><span className="whitespace-nowrap lg:whitespace-normal">{item.title}</span>
+          </button>)}
+        </nav>
+        <div className="mt-auto hidden border-t border-slate-100 px-2 pt-4 text-xs leading-5 text-slate-500 lg:block">AI hỗ trợ soạn thảo. Giáo viên kiểm tra nội dung và quyết định kết quả cuối cùng.</div>
+      </aside>
 
-      <Suspense fallback={<ModuleLoading />}>
-        {activeArea === 'counseling' ? (
-          <SchoolCounselingAssistant />
-        ) : selectedModule && module ? (
-          <div>
-            <button type="button" onClick={() => setSelectedModule(null)} className="mb-4 flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50">
-              <ArrowLeft className="h-4 w-4" />Quay lại 9 công cụ AI giáo dục
-            </button>
-            {renderEducationModule()}
-          </div>
-        ) : (
-          <section className="space-y-4">
-            <div className="rounded-2xl border border-indigo-100 bg-indigo-50 p-4">
-              <h2 className="font-bold text-indigo-950">9 công cụ AI giáo dục</h2>
-              <p className="mt-1 text-sm leading-6 text-indigo-800">
-                Chọn đúng công việc cần làm. Mỗi mô-đun được tải độc lập để giữ tốc độ trang chủ và AI Shell nhẹ.
-              </p>
+      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-5 lg:p-6">
+        <div className="mx-auto max-w-[1280px]">
+          <header className="mb-5">
+            <p className="text-xs font-semibold uppercase tracking-wider text-indigo-700">Edu AI / {current?.title ?? 'Tổng quan'}</p>
+            <h2 className="mt-1 text-xl font-bold tracking-tight sm:text-2xl">{current?.title ?? 'Không gian làm việc AI'}</h2>
+            <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">{current?.description ?? 'Chọn công việc cần thực hiện. Tất cả công cụ chuyên môn trong cùng một không gian.'}</p>
+          </header>
+
+          {area === 'home' ? (
+            <section className="space-y-5">
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4 sm:p-5">
+                <p className="text-sm font-semibold text-indigo-700">Bắt đầu công việc</p>
+                <h3 className="mt-1 text-lg font-bold text-slate-900">Xây dựng kế hoạch bài dạy</h3>
+                <p className="mt-1 text-sm leading-6 text-slate-600">Tải Phụ lục III, bổ sung giáo án cũ nếu có, để AI hỗ trợ soạn và kiểm định trước khi xuất Word.</p>
+                <button type="button" onClick={() => { setLesson('lesson-plan-agent'); openArea('lesson'); }} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">Soạn bài ngay <ArrowRight className="h-4 w-4" /></button>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {AREAS.map(item => <button type="button" key={item.id} onClick={() => openArea(item.id)} className="group flex min-w-0 items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 text-left transition hover:border-indigo-300 hover:bg-indigo-50/30 focus-visible:outline-2 focus-visible:outline-indigo-500">
+                  <div className="rounded-lg bg-indigo-50 p-2.5 text-indigo-700"><item.icon className="h-5 w-5" /></div>
+                  <div className="min-w-0 flex-1"><h3 className="font-bold">{item.title}</h3><p className="mt-1 text-sm leading-5 text-slate-600">{item.description}</p></div>
+                  <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-slate-400 group-hover:text-indigo-600" />
+                </button>)}
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <h3 className="text-sm font-bold">Quy trình làm việc với hồ sơ</h3>
+                <div className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+                  {['Cung cấp tài liệu', 'AI xử lý', 'Giáo viên duyệt', 'Xuất kết quả'].map((step, index) => <div className="flex items-center gap-2 text-slate-700" key={step}><span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 font-semibold text-indigo-700">{index + 1}</span>{step}</div>)}
+                </div>
+              </div>
+            </section>
+          ) : (
+            <div onChangeCapture={() => setEdited(true)} onInputCapture={() => setEdited(true)}>
+              {area === 'lesson' && <div className="mb-4 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-2">
+                <button type="button" aria-pressed={lesson === 'lesson-plan-agent'} onClick={() => openLesson('lesson-plan-agent')} className={navClass(lesson === 'lesson-plan-agent')}><BookOpen className="h-4 w-4" /> Kế hoạch bài dạy</button>
+                <button type="button" aria-pressed={lesson === 'ai-lesson-plan'} onClick={() => openLesson('ai-lesson-plan')} className={navClass(lesson === 'ai-lesson-plan')}><FileText className="h-4 w-4" /> Giáo án / Chuyên đề AI</button>
+              </div>}
+              <Suspense fallback={<ModuleLoading />}>
+                {area === 'lesson' && (lesson === 'lesson-plan-agent' ? <LessonPlanAgent key="lesson-plan-agent" /> : <StructuredDraftAssistant key="ai-lesson-plan" kind="ai-lesson-plan" />)}
+                {area === 'integration' && <TeacherDocumentAssistant unifiedWorkspace initialMode="integrated" heading="Tích hợp hồ sơ chuyên môn" description="Dùng chung một hồ sơ Word. Chọn nội dung tích hợp hoặc xuất bảng NL AI riêng." />}
+                {area === 'innovation' && <StructuredDraftAssistant key="skkn" kind="skkn" />}
+                {area === 'counseling' && <SchoolCounselingAssistant />}
+              </Suspense>
             </div>
-            <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, max(260px, calc((100% - 2rem) / 3))), 1fr))' }}>
-              {EDUCATION_MODULES.map(item => {
-                const Icon = item.icon;
-                return (
-                  <button key={item.id} type="button" onClick={() => setSelectedModule(item.id)} className="group flex min-w-0 flex-col rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-400 hover:shadow-lg">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="rounded-2xl bg-indigo-50 p-3 text-indigo-700 transition group-hover:bg-indigo-600 group-hover:text-white"><Icon className="h-6 w-6" /></div>
-                      <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700">{item.badge}</span>
-                    </div>
-                    <h3 className="mt-3 break-words text-base sm:text-lg font-extrabold text-slate-900 group-hover:text-indigo-700">{item.title}</h3>
-                    <p className="mt-2 break-words text-sm leading-5 text-slate-600">{item.description}</p>
-                    <span className="mt-auto pt-3 text-sm font-semibold text-indigo-600">Mở công cụ →</span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-        )}
-      </Suspense>
+          )}
+        </div>
+      </main>
     </div>
   );
 }
