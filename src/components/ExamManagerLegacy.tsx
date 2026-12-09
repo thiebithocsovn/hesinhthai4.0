@@ -2812,6 +2812,8 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
                         const student = students.find(s => s.id === session.studentId);
                         const studentClass = classes.find(c => c.id === student?.classId);
                         const isOnline = monitorNow - new Date(session.lastActive).getTime() < EXAM_SESSION_ONLINE_WINDOW_MS;
+                        const monitoredExam = exams.find(exam => exam.id === session.examId);
+                        const mixedExam = monitoredExam?.questions.some(q => q.type === 'practical') && monitoredExam.questions.some(q => q.type !== 'practical');
                         
                         return (
                           <tr key={session.id} className="hover:bg-slate-50">
@@ -2825,7 +2827,7 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
                                 </span>
                               ) : isOnline ? (
                                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-700">
-                                  <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span> Đang làm bài
+                                  <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span> {mixedExam ? session.draftAnswers?.__examTheorySubmitted ? "Đang thực hành · đã nộp trắc nghiệm" : "Đang làm trắc nghiệm / lý thuyết" : "Đang làm bài"}
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-100 text-amber-700">
