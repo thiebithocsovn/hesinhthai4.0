@@ -77,3 +77,24 @@ export function questionGroup(q: ProgressQuestion): string {
     default: return 'Dạng khác';
   }
 }
+
+/** Reserved answer-map metadata; preserved by both encrypted recovery and Firestore drafts. */
+export const THEORY_SUBMITTED_KEY = '__examTheorySubmitted';
+export function theorySubmittedAt(answers: Record<string, unknown> | undefined): string | undefined {
+  const value = answers?.[THEORY_SUBMITTED_KEY];
+  return typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : undefined;
+}
+export function examSection(questions: readonly ProgressQuestion[], answers: Record<string, unknown>): 'all' | 'theory' | 'practical' {
+  if (!questions.some(q => q.type === 'practical') || !questions.some(q => q.type !== 'practical')) return 'all';
+  return theorySubmittedAt(answers) ? 'practical' : 'theory';
+}
+export function sectionIndexes(questions: readonly ProgressQuestion[], section: ReturnType<typeof examSection>): number[] {
+  return questions.flatMap((q, index) => section === 'all' || (section === 'practical' ? q.type === 'practical' : q.type !== 'practical') ? [index] : []);
+}
+export function lockTheoryAnswers(questions: readonly ProgressQuestion[], answers: Record<string, unknown>, at: string): Record<string, unknown> {
+  if (examSection(questions, answers) !== 'theory') return answers;
+  const locked = { ...answers, [THEORY_SUBMITTED_KEY]: at };
+  // No practical work can be carried into the new section from an old unsplit client.
+  for (const q of questions) if (q.type === 'practical') delete locked[q.id];
+  return locked;
+}
