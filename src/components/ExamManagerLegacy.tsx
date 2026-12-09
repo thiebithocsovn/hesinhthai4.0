@@ -3565,6 +3565,25 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
                               </button>
                             </div>
                             {!prompt.parts.length && <p className="text-xs text-slate-500">Thêm ý nếu câu có nhiều nhiệm vụ. Câu một nhiệm vụ vẫn dùng nội dung chung như trước.</p>}
+                            {prompt.parts.length > 0 && (q.rubric || []).some(item => partIndex(item.text) < 0 || partIndex(item.text) >= prompt.parts.length) && (
+                              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2" aria-label="Chuyển tiêu chí cũ vào từng ý">
+                                <p className="text-sm font-semibold text-amber-900">Chuyển tiêu chí cũ vào từng ý</p>
+                                <p className="text-xs text-amber-800">Chọn đúng ý cho từng tiêu chí đã có. Tiêu chí sẽ chuyển ngay xuống dưới ý tương ứng, không đổi điểm.</p>
+                                {(q.rubric || []).filter(item => partIndex(item.text) < 0 || partIndex(item.text) >= prompt.parts.length).map(item => (
+                                  <div key={item.id} className="flex flex-wrap items-center gap-2 rounded-md bg-white p-2">
+                                    <span className="min-w-0 flex-1 break-words text-sm">{item.text.replace(partPrefix, '') || 'Tiêu chí chưa đặt tên'} · {formatPoints(item.points)}đ</span>
+                                    <select aria-label={'Chuyển tiêu chí ' + item.text + ' vào ý'} value="" onChange={event => {
+                                      if (event.target.value === '') return;
+                                      const target = Number(event.target.value);
+                                      handleUpdateRubric(q.id, rubric => rubric.map(entry => entry.id === item.id ? { ...entry, text: partCriterion(entry.text, target) } : entry));
+                                    }} className="rounded-md border border-amber-300 bg-white px-2 py-1 text-sm">
+                                      <option value="" disabled>Chọn ý</option>
+                                      {prompt.parts.map((part, index) => <option key={part.id} value={index}>Ý {partLabel(index)}</option>)}
+                                    </select>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
                             {prompt.parts.map((part, index) => {
                               const config = q.practicalParts?.find(entry => entry.id === part.id) || { id: part.id, mode: q.practicalMode || 'file', acceptedFiles: q.acceptedFiles || 'any' };
                               const setPartConfig = (patch: Partial<import('../lib/examManualGrading').PracticalPartConfig>) => updatePractical(q.id, current => ({
@@ -3574,11 +3593,10 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
                                 })
                               }));
                               return (
-                              <div key={part.id} className="space-y-2 rounded-lg border border-slate-200 bg-white p-3">
-                                <div className="flex flex-wrap items-center gap-2">
+                              <div key={part.id} className="space-y-3 rounded-xl border border-teal-200 bg-white p-3 md:p-4">
+                                <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 pb-2">
                                   <span className="font-bold text-teal-800">Ý {partLabel(index)}</span>
                                   <span className="ml-auto text-sm text-slate-600">{formatPoints((q.rubric || []).filter(item => partIndex(item.text) === index).reduce((sum, item) => sum + item.points, 0))} điểm</span>
-                                  <button type="button" onClick={() => handleUpdateRubric(q.id, rubric => [...rubric, newRubricItem(partCriterion('', index), 0.25)])} className="text-xs font-semibold text-blue-700 hover:underline">+ Tiêu chí cho ý này</button>
                                   <button type="button" title={'Xóa ý ' + partLabel(index)} aria-label={'Xóa ý ' + partLabel(index)} onClick={() => removePracticalPart(q.id, part.id)} className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"><Trash2 className="h-4 w-4" /></button>
                                 </div>
                                 <RichTextEditor value={part.html} onChange={val => updatePractical(q.id, current => {
@@ -3588,7 +3606,7 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
                             {(
                               <div className="flex flex-col gap-3 rounded-lg border border-emerald-200 bg-emerald-50/60 p-3">
                                 <div className="flex flex-wrap gap-2 text-sm">
-                                  <span className="font-medium text-slate-700">Cách nhận bài:</span>
+                                  <span className="w-full font-semibold text-emerald-900">Cách nhận bài – Ý {partLabel(index)}</span>
                                   {([['file', 'Học sinh nộp tệp bài làm'], ['observe', 'Giáo viên chấm trực tiếp tại lớp']] as const).map(([mode, label]) => (
                                     <label key={mode} className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 ${ config.mode === mode ? 'border-emerald-500 bg-white font-semibold text-emerald-800' : 'border-emerald-200 text-slate-600'}`}>
                                       <input type="radio" name={`practical-mode-${q.id}-${part.id}`} checked={config.mode === mode} onChange={() => setPartConfig({ mode })} />{label}
@@ -3608,9 +3626,9 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
                               </div>
                             )}
 
-                            <div className="flex flex-col gap-2">
-                              <div className="flex items-center justify-between">
-                                <span className="text-sm font-semibold text-slate-700">{q.type === 'essay' ? 'Các ý chấm' : 'Tiêu chí chấm'} ý {partLabel(index)} (tích khi chấm, điểm tự cộng)</span>
+                            <div className="flex flex-col gap-2 rounded-lg border border-blue-200 bg-blue-50/30 p-3">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-sm font-bold text-blue-900">Tiêu chí chấm – Ý {partLabel(index)}</span>
                                 <button type="button" onClick={() => handleUpdateRubric(q.id, rubric => [...rubric, newRubricItem(partCriterion('', index), 0.25)])} className="flex items-center gap-1 text-sm font-medium text-blue-600 hover:text-blue-800"><Plus className="h-4 w-4" />Thêm {q.type === 'essay' ? 'ý' : 'tiêu chí'}</button>
                               </div>
                               {q.type === 'practical' && config.mode === 'file' && autoCheckOptionsFor(config.acceptedFiles).length > 0 && (
@@ -3635,12 +3653,11 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
                                 </div>
                                 {prompt && prompt.parts.length > 0 && (
                                     <label className="ml-8 flex flex-wrap items-center gap-2 text-xs text-slate-600">
-                                      Thuộc ý:
+                                      Chuyển sang ý khác:
                                       <select aria-label={'Ý của tiêu chí ' + (itemIndex + 1)} value={partIndex(item.text) < prompt.parts.length ? partIndex(item.text) : -1} onChange={event => {
                                         const index = Number(event.target.value);
                                         handleUpdateRubric(q.id, rubric => rubric.map(entry => entry.id === item.id ? { ...entry, text: partCriterion(entry.text, index) } : entry));
                                       }} className="rounded-md border border-slate-300 bg-white px-2 py-1">
-                                        <option value={-1}>Tiêu chí chung</option>
                                         {prompt.parts.map((part, index) => <option key={part.id} value={index}>Ý {partLabel(index)}</option>)}
                                       </select>
                                     </label>
@@ -3674,7 +3691,7 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
                             </div>
                               </div>
                             ); })}
-                            {prompt.parts.length > 0 && <p className="text-xs text-slate-500">Mỗi ý nhận bài riêng. Tổng dung lượng bài thi vẫn bị giới hạn; tiêu chí cũ chưa phân ý được giữ lại để chuyển vào đúng ý.</p>}
+                            {prompt.parts.length > 0 && <p className="text-xs text-slate-500">Mỗi ý có cách nhận bài và tiêu chí chấm riêng. Tổng dung lượng bài thi vẫn bị giới hạn.</p>}
                           </section>
                         )}
                       </div>
@@ -3709,10 +3726,10 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
                                 )}
                               </div>
                             )}
-{(!prompt?.parts.length || (q.rubric || []).some(item => partIndex(item.text) < 0 || partIndex(item.text) >= prompt.parts.length)) && (
+{!prompt?.parts.length && (
                             <div className="flex flex-col gap-2">
                               <div className="flex items-center justify-between">
-                                <span className="text-sm font-semibold text-slate-700">{prompt?.parts.length ? 'Tiêu chí chung chưa phân ý' : q.type === 'essay' ? 'Các ý chấm' : 'Tiêu chí chấm'} (tích khi chấm, điểm tự cộng)</span>
+                                <span className="text-sm font-semibold text-slate-700">{q.type === 'essay' ? 'Các ý chấm' : 'Tiêu chí chấm'} (tích khi chấm, điểm tự cộng)</span>
                                 <button type="button" onClick={() => handleUpdateRubric(q.id, rubric => [...rubric, newRubricItem('', 0.5)])} className="flex items-center gap-1 text-sm font-medium text-blue-600 hover:text-blue-800"><Plus className="h-4 w-4" />Thêm {q.type === 'essay' ? 'ý' : 'tiêu chí'}</button>
                               </div>
                               {q.type === 'practical' && !prompt?.parts.length && (q.practicalMode || 'file') === 'file' && autoCheckOptionsFor(q.acceptedFiles).length > 0 && (
