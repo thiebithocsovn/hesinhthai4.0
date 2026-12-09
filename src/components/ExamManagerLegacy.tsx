@@ -97,6 +97,38 @@ interface Question {
   acceptedFiles?: string;
 }
 
+// Subparts are kept in question HTML, preserving the existing exam storage and student/receipt views.
+type PracticalPart = { id: string; html: string };
+const partLabel = (index: number) => String.fromCharCode(97 + index) + ')';
+const partPrefix = /^Ý ([a-z])\) — /;
+function partIndex(text: string) {
+  const match = partPrefix.exec(text);
+  return match ? match[1].charCodeAt(0) - 97 : -1;
+}
+function partCriterion(text: string, index: number) {
+  return (index >= 0 ? 'Ý ' + partLabel(index) + ' — ' : '') + text.replace(partPrefix, '');
+}
+function readPracticalPrompt(html: string): { main: string; parts: PracticalPart[] } {
+  if (!html.includes('data-exam-practical-part=')) return { main: html, parts: [] };
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const parts: PracticalPart[] = [];
+  for (const node of Array.from(template.content.children)) {
+    const id = node.getAttribute('data-exam-practical-part');
+    const body = Array.from(node.children).find(child => child.hasAttribute('data-exam-practical-body'));
+    if (!id || !/^[a-zA-Z0-9-]+$/.test(id) || !body || parts.some(part => part.id === id)) continue;
+    parts.push({ id, html: body.innerHTML });
+    node.remove();
+  }
+  return { main: template.innerHTML, parts };
+}
+function writePracticalPrompt(main: string, parts: PracticalPart[]): string {
+  return main + parts.map((part, index) =>
+    '<div data-exam-practical-part="' + part.id + '"><p><strong>' + partLabel(index) +
+    '</strong></p><div data-exam-practical-body="1">' + part.html + '</div></div>'
+  ).join('');
+}
+
 interface Exam {
   id: string;
   title: string;
@@ -923,10 +955,30 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
   };
 
   const handleUpdateRubric = (qId: string, change: (rubric: RubricItem[]) => RubricItem[]) => {
-    if (!editingExam) return;
-    setEditingExam({
-      ...editingExam,
-      questions: editingExam.questions.map(q => q.id === qId ? { ...q, rubric: change(q.rubric || []) } : q),
+    setEditingExam(previous => previous ? {
+      ...previous,
+      questions: previous.questions.map(q => q.id === qId ? { ...q, rubric: change(q.rubric || []) } : q),
+    } : previous);
+  };
+
+  const updatePractical = (qId: string, change: (q: Question) => Question) => {
+    setEditingExam(previous => previous ? {
+      ...previous,
+      questions: previous.questions.map(q => q.id === qId && q.type === 'practical' ? change(q) : q),
+    } : previous);
+  };
+
+  const removePracticalPart = (qId: string, id: string) => {
+    if (!window.confirm('Xóa nội dung ý này? Tiêu chí của ý chuyển về tiêu chí chung; tổng điểm không đổi.')) return;
+    updatePractical(qId, q => {
+      const { main, parts } = readPracticalPrompt(q.text);
+      const index = parts.findIndex(part => part.id === id);
+      if (index < 0) return q;
+      return { ...q, text: writePracticalPrompt(main, parts.filter(part => part.id !== id)),
+        rubric: (q.rubric || []).map(item => {
+          const assigned = partIndex(item.text);
+          return assigned < index || assigned >= parts.length ? item : { ...item, text: partCriterion(item.text, assigned === index ? -1 : assigned - 1) };
+        }) };
     });
   };
 
@@ -3458,7 +3510,9 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
                     </div>
                   </div>
 
-                  {editingExam.questions.map((q, qIdx) => (
+                  {editingExam.questions.map((q, qIdx) => {
+                    const prompt = q.type === 'practical' ? readPracticalPrompt(q.text) : null;
+                    return (
                     <div key={q.id} className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm relative group">
                       <button 
                         onClick={() => handleDeleteQuestion(q.id)}
@@ -3482,10 +3536,45 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
                           )}
                         </div>
                         <RichTextEditor
-                          value={q.text}
-                          onChange={(val) => handleUpdateQuestion(q.id, 'text', val)}
-                          placeholder="Nhập nội dung câu hỏi..."
+                          value={prompt ? prompt.main : q.text}
+                          onChange={val => {
+                            if (!prompt) return handleUpdateQuestion(q.id, 'text', val);
+                            updatePractical(q.id, current => ({ ...current, text: writePracticalPrompt(val, readPracticalPrompt(current.text).parts) }));
+                          }}
+                          placeholder={prompt ? "Nhập yêu cầu chung..." : "Nhập nội dung câu hỏi..."}
                         />
+                        {prompt && (
+                          <section className="mt-3 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3" aria-label="Các ý của câu thực hành">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-sm font-semibold text-slate-700">Các ý thực hành (a, b, c…)</span>
+                              <button type="button" disabled={prompt.parts.length >= 26} onClick={() => {
+                                const id = crypto.randomUUID();
+                                updatePractical(q.id, current => {
+                                  const { main, parts } = readPracticalPrompt(current.text);
+                                  return parts.length >= 26 ? current : { ...current, text: writePracticalPrompt(main, [...parts, { id, html: '<p></p>' }]) };
+                                });
+                              }} className="flex items-center gap-1 rounded-lg border border-teal-200 bg-white px-3 py-1.5 text-sm font-semibold text-teal-700 hover:bg-teal-50 disabled:opacity-50">
+                                <Plus className="h-4 w-4" /> Thêm ý {prompt.parts.length < 26 ? partLabel(prompt.parts.length) : ''}
+                              </button>
+                            </div>
+                            {!prompt.parts.length && <p className="text-xs text-slate-500">Thêm ý nếu câu có nhiều nhiệm vụ. Câu một nhiệm vụ vẫn dùng nội dung chung như trước.</p>}
+                            {prompt.parts.map((part, index) => (
+                              <div key={part.id} className="space-y-2 rounded-lg border border-slate-200 bg-white p-3">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-bold text-teal-800">Ý {partLabel(index)}</span>
+                                  <span className="ml-auto text-sm text-slate-600">{formatPoints((q.rubric || []).filter(item => partIndex(item.text) === index).reduce((sum, item) => sum + item.points, 0))} điểm</span>
+                                  <button type="button" onClick={() => handleUpdateRubric(q.id, rubric => [...rubric, newRubricItem(partCriterion('', index), 0.25)])} className="text-xs font-semibold text-blue-700 hover:underline">+ Tiêu chí cho ý này</button>
+                                  <button type="button" title={'Xóa ý ' + partLabel(index)} aria-label={'Xóa ý ' + partLabel(index)} onClick={() => removePracticalPart(q.id, part.id)} className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"><Trash2 className="h-4 w-4" /></button>
+                                </div>
+                                <RichTextEditor value={part.html} onChange={val => updatePractical(q.id, current => {
+                                  const { main, parts } = readPracticalPrompt(current.text);
+                                  return parts.some(entry => entry.id === part.id) ? { ...current, text: writePracticalPrompt(main, parts.map(entry => entry.id === part.id ? { ...entry, html: val } : entry)) } : current;
+                                })} placeholder={'Nhập yêu cầu của ý ' + partLabel(index)} minHeight="min-h-[48px]" />
+                              </div>
+                            ))}
+                            {prompt.parts.length > 0 && <p className="text-xs text-slate-500">Chọn ý tương ứng cho từng tiêu chí bên dưới. Cách nộp bài áp dụng chung cho cả câu.</p>}
+                          </section>
+                        )}
                       </div>
 
                       <div className="grid grid-cols-1 gap-3">
@@ -3535,12 +3624,27 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
                                 <div key={item.id} className="flex flex-col gap-1">
                                 <div className="flex items-center gap-2">
                                   <span className="w-6 shrink-0 text-center text-sm font-bold text-slate-400">{itemIndex + 1}</span>
-                                  <input value={item.text} onChange={event => handleUpdateRubric(q.id, rubric => rubric.map(entry => entry.id === item.id ? { ...entry, text: event.target.value } : entry))} placeholder={q.type === 'essay' ? 'Nội dung ý học sinh cần nêu' : 'Điều quan sát được trong bài làm'} className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm" aria-label={`Nội dung ${q.type === 'essay' ? 'ý' : 'tiêu chí'} ${itemIndex + 1}`} />
+                                  <input value={prompt && prompt.parts.length > 0 && partIndex(item.text) < prompt.parts.length ? item.text.replace(partPrefix, '') : item.text} onChange={event => {
+                                    const value = event.target.value;
+                                    handleUpdateRubric(q.id, rubric => rubric.map(entry => entry.id === item.id ? { ...entry, text: prompt && partIndex(entry.text) >= 0 && partIndex(entry.text) < prompt.parts.length ? partCriterion(value, partIndex(entry.text)) : value } : entry));
+                                  }} placeholder={q.type === 'essay' ? 'Nội dung ý học sinh cần nêu' : 'Điều quan sát được trong bài làm'} className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm" aria-label={`Nội dung ${q.type === 'essay' ? 'ý' : 'tiêu chí'} ${itemIndex + 1}`} />
                                   <input type="number" min={0.25} max={10} step={0.25} value={item.points} onChange={event => handleUpdateRubric(q.id, rubric => rubric.map(entry => entry.id === item.id ? { ...entry, points: Math.max(0.25, Math.min(10, Number(event.target.value) || 0.25)) } : entry))} className="w-20 rounded-lg border border-slate-300 px-2 py-1.5 text-right text-sm" aria-label={`Điểm ${q.type === 'essay' ? 'ý' : 'tiêu chí'} ${itemIndex + 1}`} />
                                   <span className="text-xs text-slate-500">đ</span>
                                   <button type="button" onClick={() => handleUpdateRubric(q.id, rubric => rubric.filter(entry => entry.id !== item.id))} className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-500" title="Xóa dòng này"><Trash2 className="h-4 w-4" /></button>
                                 </div>
-                                {q.type === 'practical' && (q.practicalMode || 'file') === 'file' && autoCheckOptionsFor(q.acceptedFiles).length > 0 && (
+                                {prompt && prompt.parts.length > 0 && (
+                                    <label className="ml-8 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                                      Thuộc ý:
+                                      <select aria-label={'Ý của tiêu chí ' + (itemIndex + 1)} value={partIndex(item.text) < prompt.parts.length ? partIndex(item.text) : -1} onChange={event => {
+                                        const index = Number(event.target.value);
+                                        handleUpdateRubric(q.id, rubric => rubric.map(entry => entry.id === item.id ? { ...entry, text: partCriterion(entry.text, index) } : entry));
+                                      }} className="rounded-md border border-slate-300 bg-white px-2 py-1">
+                                        <option value={-1}>Tiêu chí chung</option>
+                                        {prompt.parts.map((part, index) => <option key={part.id} value={index}>Ý {partLabel(index)}</option>)}
+                                      </select>
+                                    </label>
+                                  )}
+                                  {q.type === 'practical' && (q.practicalMode || 'file') === 'file' && autoCheckOptionsFor(q.acceptedFiles).length > 0 && (
                                   <div className="ml-8 flex flex-wrap items-center gap-2 text-xs text-slate-600">
                                     <span>Máy kiểm tra:</span>
                                     <select value={item.auto?.kind || ''} onChange={event => {
@@ -3651,7 +3755,8 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
                         )}
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                   
                   {editingExam.questions.length === 0 && (
                     <div className="text-center py-10 bg-white border border-slate-200 border-dashed rounded-xl text-slate-500">
