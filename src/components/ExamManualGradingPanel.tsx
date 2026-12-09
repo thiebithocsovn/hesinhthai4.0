@@ -182,7 +182,7 @@ export function ExamGradeCard({ question, result, label, sublabel, keywords, onS
         ) : <p className="rounded-xl bg-slate-50 p-3 italic text-slate-500">{describeManualAnswer(question, answer)}.</p>}
       </div>
 
-      {(file || parts.length > 0) && hasAutoChecks && (
+      {(file || Object.keys(partFiles).length > 0) && hasAutoChecks && (
         <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900">
           <Bot className="h-4 w-4 shrink-0" />
           {(facts || Object.keys(partFacts).length > 0) ? <span className="flex-1">Máy đã đọc tệp: <b>{machinePassed}/{machine.size}</b> tiêu chí kiểm tra được là đạt. Thầy cô xem lại rồi quyết định.</span> : <span className="flex flex-1 items-center gap-1.5"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />Máy đang đọc tệp…</span>}
@@ -194,7 +194,7 @@ export function ExamGradeCard({ question, result, label, sublabel, keywords, onS
           )}
         </div>
       )}
-      {rubric.length ? (
+      {(rubric.length > 0 || parts.length > 0) && (
         <div className="flex flex-col gap-2">
           {(() => {
             const renderItems = (items: typeof rubric) => <>{/* Each criterion retains its existing id and grade. */}          {items.map(item => {
@@ -231,7 +231,8 @@ export function ExamGradeCard({ question, result, label, sublabel, keywords, onS
             </>;
           })()}
         </div>
-      ) : (
+      )}
+      {!rubric.length && (
         <label className="flex items-center gap-2 text-sm font-medium text-slate-700">Điểm câu này
           <input type="number" min={0} max={max} step={0.25} value={directPoints} onChange={event => { setDirectPoints(event.target.value); schedule(checks, comment, event.target.value); }} className="w-24 rounded-lg border border-slate-300 px-2 py-1.5 text-right" />
           <span className="text-slate-500">/ {formatPoints(max)} (bước 0,25đ)</span>
