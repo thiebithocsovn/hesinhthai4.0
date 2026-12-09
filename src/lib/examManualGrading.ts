@@ -73,6 +73,7 @@ export interface SubmittedPracticalFile {
   type: string;
   size: number;
   dataUrl: string;
+  storage?: { fileId: string; chunks: number; sha256: string };
 }
 
 export interface ScoredExam<Q extends GradableQuestion = GradableQuestion> {
@@ -90,7 +91,7 @@ export interface ScoredResult {
 export const PRACTICAL_FILE_PRESETS = [
   { id: 'any', label: 'Mọi loại tệp', accept: '' },
   { id: 'word', label: 'Word (.docx)', accept: '.doc,.docx' },
-  { id: 'powerpoint', label: 'PowerPoint (.pptx)', accept: '.ppt,.pptx' },
+  { id: 'powerpoint', label: 'PowerPoint (.ppt, .pptx)', accept: '.ppt,.pptx' },
   { id: 'excel', label: 'Excel (.xlsx)', accept: '.xls,.xlsx' },
   { id: 'scratch', label: 'Scratch (.sb3)', accept: '.sb3' },
   { id: 'image', label: 'Ảnh (Paint, ảnh chụp màn hình)', accept: 'image/*' },
@@ -98,6 +99,9 @@ export const PRACTICAL_FILE_PRESETS = [
 
 /** Raw size limit per practical file; Firestore stores the whole result in one ≤1 MiB document. */
 export const MAX_PRACTICAL_FILE_BYTES = 500 * 1024;
+export const MAX_POWERPOINT_FILE_BYTES = 5 * 1024 * 1024;
+export const POWERPOINT_CHUNK_BYTES = 192 * 1024;
+export function isPowerPointFile(name: string) { return /\.pptx?$/i.test(name); }
 /** Upper bound for the serialized answers of one submission, leaving room for the other fields. */
 export const MAX_ANSWERS_PAYLOAD_BYTES = 900 * 1024;
 
@@ -241,7 +245,10 @@ export function gradeFromChecks(question: GradableQuestion, checks: string[], co
 export function isSubmittedPracticalFile(value: unknown): value is SubmittedPracticalFile {
   if (!value || typeof value !== 'object') return false;
   const file = value as Partial<SubmittedPracticalFile>;
-  return file.kind === 'practical-file' && typeof file.name === 'string' && typeof file.dataUrl === 'string' && file.dataUrl.startsWith('data:');
+  return file.kind === 'practical-file' && typeof file.name === 'string' && typeof file.dataUrl === 'string' && (file.dataUrl.startsWith('data:') ||
+    (file.dataUrl === '' && isPowerPointFile(file.name) && typeof file.size === 'number' && Number.isInteger(file.size) && file.size > 0 && file.size <= MAX_POWERPOINT_FILE_BYTES &&
+     !!file.storage && typeof file.storage.fileId === 'string' && /^[a-f0-9-]{36}$/.test(file.storage.fileId) &&
+     file.storage.chunks === Math.ceil(file.size / POWERPOINT_CHUNK_BYTES) && typeof file.storage.sha256 === 'string' && /^[a-f0-9]{64}$/.test(file.storage.sha256)));
 }
 
 /** Short text used in tables, exports and printed receipts. */

@@ -599,6 +599,26 @@ service cloud.firestore {
       allow delete: if mayAccess(existing(), 'teacherId');
     }
 
+
+    // Large PowerPoint submissions are stored as immutable private chunks.
+    match /exam_sessions/{sessionId}/practical_files/{chunkId} {
+      allow get, list, delete: if mayAccess(existing(), 'teacherId');
+      allow create: if !isSignedIn() &&
+        incoming().keys().hasAll(['teacherId','fileId','index','count','data']) &&
+        incoming().keys().hasOnly(['teacherId','fileId','index','count','data']) &&
+        incoming().fileId is string && incoming().fileId.matches('^[a-f0-9-]{36}$') &&
+        incoming().index is int && incoming().count is int &&
+        incoming().count > 0 && incoming().count <= 27 &&
+        incoming().index >= 0 && incoming().index < incoming().count &&
+        chunkId == incoming().fileId + '_' + string(incoming().index) &&
+        incoming().data is string && incoming().data.size() > 0 && incoming().data.size() <= 262144 &&
+        exists(/databases/$(database)/documents/exam_sessions/$(sessionId)) &&
+        get(/databases/$(database)/documents/exam_sessions/$(sessionId)).data.teacherId == incoming().teacherId &&
+        get(/databases/$(database)/documents/exam_sessions/$(sessionId)).data.status == 'taking' &&
+        publishedExamBelongsToTeacher(get(/databases/$(database)/documents/exam_sessions/$(sessionId)).data.examId, incoming().teacherId);
+      allow update: if false;
+    }
+
     match /platform_stats/{statId} {
       // Public visitors may read one aggregate-only document; private profiles stay protected.
       allow get: if publicPlatformStatsAreSafe(statId, existing());

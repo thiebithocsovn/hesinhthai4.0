@@ -3620,7 +3620,7 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
                                     <select value={config.acceptedFiles} onChange={event => setPartConfig({ acceptedFiles: event.target.value })} className="rounded-lg border border-slate-300 bg-white px-2 py-1">
                                       {PRACTICAL_FILE_PRESETS.map(preset => <option key={preset.id} value={preset.id}>{preset.label}</option>)}
                                     </select>
-                                    <span className="text-xs text-slate-500">Tối đa 500 KB/tệp; ảnh được tự thu nhỏ.</span>
+                                    <span className="text-xs text-slate-500">PowerPoint tối đa 5 MB/tệp; tệp khác 500 KB; ảnh được tự thu nhỏ.</span>
                                   </label>
                                 ) : (
                                   <p className="text-xs text-slate-600">Học sinh làm bài trên máy, thầy cô quan sát trong giờ. Khi học sinh bấm Nộp bài, mở Kết quả → Chấm tự luận & thực hành (dùng được trên điện thoại) và tích tiêu chí.</p>
@@ -3721,7 +3721,7 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
                                     <select value={q.acceptedFiles || 'any'} onChange={event => handleUpdateQuestion(q.id, 'acceptedFiles', event.target.value)} className="rounded-lg border border-slate-300 bg-white px-2 py-1">
                                       {PRACTICAL_FILE_PRESETS.map(preset => <option key={preset.id} value={preset.id}>{preset.label}</option>)}
                                     </select>
-                                    <span className="text-xs text-slate-500">Tối đa 500 KB/tệp; ảnh được tự thu nhỏ.</span>
+                                    <span className="text-xs text-slate-500">PowerPoint tối đa 5 MB/tệp; tệp khác 500 KB; ảnh được tự thu nhỏ.</span>
                                   </label>
                                 ) : (
                                   <p className="text-xs text-slate-600">Học sinh làm bài trên máy, thầy cô quan sát trong giờ. Khi học sinh bấm Nộp bài, mở Kết quả → Chấm tự luận & thực hành (dùng được trên điện thoại) và tích tiêu chí.</p>

@@ -56,3 +56,10 @@ assert.deepEqual(lockTheoryAnswers(mixed,locked,'2026-12-09T05:45:00Z'),locked);
 assert.ok(runner.includes("await updateDoc(doc(db, 'exam_sessions', currentStudent.id + '_' + activeExam.id)"));
 assert.ok(runner.includes("if (!visibleIndexes.includes(index)) return null;"));
 console.info('Sequential exam: section isolation, submitted checkpoint, mixed ordering, legacy single sections and recovery marker passed.');
+
+const largePpt = {kind:'practical-file',name:'bai 1.ppt',type:'application/vnd.ms-powerpoint',size:1782579,dataUrl:'',storage:{fileId:'12345678-1234-1234-1234-123456789abc',chunks:10,sha256:'a'.repeat(64)}};
+assert.equal(answerState({id:'p',type:'practical'},largePpt),'complete');
+assert.equal(answerState({id:'p',type:'practical'},{...largePpt,storage:{...largePpt.storage,chunks:1}}),'empty');
+assert.ok(JSON.stringify(largePpt).length < 500);
+assert.equal(answerState({id:'p',type:'practical'},{kind:'practical-file',name:'old.pptx',dataUrl:'data:application/octet-stream;base64,QUJD'}),'complete');
+console.info('Large PowerPoint metadata and legacy inline submissions passed.');
