@@ -20,6 +20,7 @@ import {
 } from '../lib/examManualGrading';
 import { analyzePracticalFile, evaluateAutoCheck, type AutoCheck, type AutoCheckResult, type PracticalFileFacts } from '../lib/practicalFileCheck';
 import { receiptAnswerText, receiptQuestionIsCorrect, type ReceiptQuestion } from '../lib/examReceipt';
+import { resolvePowerPoint, downloadPowerPoint } from '../lib/examPowerPointStorage';
 import { examQuestionHtml } from '../lib/examQuestionContent';
 
 const MACHINE_BADGE: Record<AutoCheckResult['status'], { text: string; className: string }> = {
@@ -85,12 +86,20 @@ export function ExamGradeCard({ question, result, label, sublabel, keywords, onS
   const hasAutoChecks = rubric.some(item => item.auto?.kind);
   const parts = question.type === 'practical' && !file ? question.practicalParts || [] : [];
   const partFiles = practicalPartFiles(answer);
+  const [downloadError, setDownloadError] = useState('');
+  const [downloadBusy, setDownloadBusy] = useState(false);
+  const download = async (submitted: NonNullable<typeof file>) => {
+    setDownloadBusy(true); setDownloadError('');
+    try { await downloadPowerPoint(result.id, submitted); }
+    catch { setDownloadError('Không tải được tệp từ máy chủ. Hãy kiểm tra kết nối và quyền truy cập rồi thử lại.'); }
+    finally { setDownloadBusy(false); }
+  };
   const [partFacts, setPartFacts] = useState<Record<string, PracticalFileFacts>>({});
   useEffect(() => {
     let cancelled = false;
     setPartFacts({});
     if (hasAutoChecks && question.practicalParts?.length && !isSubmittedPracticalFile(answer)) {
-      void Promise.all(Object.entries(practicalPartFiles(answer)).map(async ([id, submitted]) => [id, await analyzePracticalFile(submitted)] as const))
+      void Promise.all(Object.entries(practicalPartFiles(answer)).map(async ([id, submitted]) => [id, await analyzePracticalFile(await resolvePowerPoint(result.id, submitted))] as const))
         .then(entries => { if (!cancelled) setPartFacts(Object.fromEntries(entries)); })
         .catch(() => {});
     }
@@ -113,9 +122,9 @@ export function ExamGradeCard({ question, result, label, sublabel, keywords, onS
     setFacts(null);
     if (!file || !hasAutoChecks) return;
     let cancelled = false;
-    void analyzePracticalFile(file).then(value => { if (!cancelled) setFacts(value); });
+    void resolvePowerPoint(result.id, file).then(analyzePracticalFile).then(value => { if (!cancelled) setFacts(value); }).catch(() => { if (!cancelled) setDownloadError('Không đọc được tệp để kiểm tra tự động. Hãy tải tệp và chấm trực tiếp.'); });
     return () => { cancelled = true; };
-  }, [file?.dataUrl, hasAutoChecks]);
+  }, [file?.dataUrl, file?.storage?.fileId, result.id, hasAutoChecks]);
 
   const machine = new Map<string, AutoCheckResult>();
   if (file && facts) for (const item of rubric) if (item.auto?.kind) machine.set(item.id, evaluateAutoCheck(item.auto as AutoCheck, facts, file.name));
@@ -177,11 +186,12 @@ export function ExamGradeCard({ question, result, label, sublabel, keywords, onS
           <div className="flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 p-3">
             {answer.type.startsWith('image/') ? <a href={answer.dataUrl} download={answer.name} title="Tải ảnh"><img src={answer.dataUrl} alt={`Bài làm của ${label}`} className="max-h-72 rounded-lg border border-slate-200 object-contain" /></a> : <Paperclip className="h-6 w-6 text-emerald-600" />}
             <div className="min-w-0 flex-1"><p className="truncate font-semibold text-slate-800">{answer.name}</p><p className="text-xs text-slate-500">{formatFileSize(answer.size)}{answer.type.startsWith('image/') ? '' : ' · tải về để mở bằng Word, PowerPoint hoặc Scratch'}</p></div>
-            <a href={answer.dataUrl} download={answer.name} className="flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-sm font-semibold text-blue-700 shadow-sm ring-1 ring-slate-200 hover:bg-blue-50"><Download className="h-4 w-4" />Tải tệp</a>
+            {answer.storage ? <button type="button" disabled={downloadBusy} onClick={() => void download(answer)} className="flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-sm font-semibold text-blue-700 shadow-sm ring-1 ring-slate-200"><Download className="h-4 w-4" />{downloadBusy ? "Đang tải…" : "Tải tệp"}</button> : <a href={answer.dataUrl} download={answer.name} className="flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-sm font-semibold text-blue-700 shadow-sm ring-1 ring-slate-200 hover:bg-blue-50"><Download className="h-4 w-4" />Tải tệp</a>}
           </div>
         ) : <p className="rounded-xl bg-slate-50 p-3 italic text-slate-500">{describeManualAnswer(question, answer)}.</p>}
       </div>
 
+      {downloadError && <p role="alert" className="mb-2 text-sm text-red-700">{downloadError}</p>}
       {(file || Object.keys(partFiles).length > 0) && hasAutoChecks && (
         <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900">
           <Bot className="h-4 w-4 shrink-0" />
@@ -222,7 +232,7 @@ export function ExamGradeCard({ question, result, label, sublabel, keywords, onS
                   {part.mode === 'observe' ? <p className="text-sm text-blue-800">Chấm trực tiếp tại lớp</p> : submitted ? <div className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-2">
                     {submitted.type.startsWith('image/') && <img className="max-h-48 object-contain" src={submitted.dataUrl} alt="Bài làm" />}
                     <span className="min-w-0 flex-1 break-all text-sm">{submitted.name} · {formatFileSize(submitted.size)}</span>
-                    <a href={submitted.dataUrl} download={submitted.name} className="flex items-center gap-1 text-sm font-semibold text-blue-700"><Download className="h-4 w-4"/>Tải tệp</a>
+                    {submitted.storage ? <button type="button" disabled={downloadBusy} onClick={() => void download(submitted)} className="flex items-center gap-1 text-sm font-semibold text-blue-700"><Download className="h-4 w-4"/>{downloadBusy ? "Đang tải…" : "Tải tệp"}</button> : <a href={submitted.dataUrl} download={submitted.name} className="flex items-center gap-1 text-sm font-semibold text-blue-700"><Download className="h-4 w-4"/>Tải tệp</a>}
                   </div> : <p className="text-sm text-slate-500">Chưa nộp tệp</p>}
                   {renderItems(items)}
                 </section>;
