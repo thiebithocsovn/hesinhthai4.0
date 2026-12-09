@@ -1,6 +1,7 @@
 import React, { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import { LESSON_SKILLS, skillInstructions, auditLesson, validateLessonDocx } from '../../lib/lessonAgentSkills';
 import { auth } from '../../firebase';
+import {TABLE_5512_INSTRUCTIONS,parseLessonTableBlocks,hasStructuredLessonTables} from '../../lib/lessonTable5512';
 const LessonPresentationAgent = lazy(() => import('./LessonPresentationAgent'));
 
 type Section = { heading: string; content: string };
@@ -184,18 +185,20 @@ export default function LessonPlanAgent() {
       }
       setBusy('3/4 – Soạn kế hoạch bài dạy và tích hợp');
       const data={title:row.title,identity,appendix:row.raw,periods:row.periods,time:row.time,integration:row.integration,reference,referenceLinks:research?.sources||[],limitations:notes};
-      const constraints='Phụ lục III là nguồn gốc bất biến, giữ nguyên bài, số tiết, tiến độ, thiết bị, nội dung/mã tích hợp. Không bịa mã, số hiệu, nguồn, tên người duyệt hoặc chữ ký. Không tự khẳng định YCCĐ chính thức nếu chưa có căn cứ. Không ép tích hợp ngoài nguồn. Từng nội dung tích hợp phải đi vào nhiệm vụ và sản phẩm/đánh giá cụ thể. Phân biệt đề xuất với yêu cầu bắt buộc. Thiết kế đúng cấp học: THCS/THPT tham khảo PL IV 5512, tiểu học theo khung phù hợp cấp học. Mỗi hoạt động có mục tiêu, nội dung, sản phẩm, tổ chức thực hiện (giao nhiệm vụ, thực hiện, báo cáo/thảo luận, kết luận), đánh giá và thời lượng; phân chia đúng số tiết. Có câu hỏi và đáp án cụ thể, phân hóa và phương án dự phòng phù hợp. Không tự gán thời lượng phút nếu nguồn chưa xác định; nếu đề xuất phải ghi rõ. Trả JSON thuần {"sections":[{"heading":"I. Mục tiêu","content":"..."},{"heading":"II. Thiết bị dạy học và học liệu","content":"..."},{"heading":"III. Tiến trình dạy học","content":"..."}]}; mục III có đầy đủ các hoạt động phù hợp bài, không chỉ dàn ý. Không tạo phần ghi nguồn giả. ';
+      const constraints='Phụ lục III là nguồn gốc bất biến, giữ nguyên bài, số tiết, tiến độ, thiết bị, nội dung/mã tích hợp. Không bịa mã, số hiệu, nguồn, tên người duyệt hoặc chữ ký. Không tự khẳng định YCCĐ chính thức nếu chưa có căn cứ. Không ép tích hợp ngoài nguồn. Từng nội dung tích hợp phải đi vào nhiệm vụ và sản phẩm/đánh giá cụ thể. Phân biệt đề xuất với yêu cầu bắt buộc. Thiết kế đúng cấp học: THCS/THPT tham khảo PL IV 5512, tiểu học theo khung phù hợp cấp học. Mỗi hoạt động có mục tiêu, nội dung, sản phẩm, tổ chức thực hiện (giao nhiệm vụ, thực hiện, báo cáo/thảo luận, kết luận), đánh giá và thời lượng; phân chia đúng số tiết. Có câu hỏi và đáp án cụ thể, phân hóa và phương án dự phòng phù hợp. Không tự gán thời lượng phút nếu nguồn chưa xác định; nếu đề xuất phải ghi rõ. Trả JSON thuần {"sections":[{"heading":"I. Mục tiêu","content":"..."},{"heading":"II. Thiết bị dạy học và học liệu","content":"..."},{"heading":"III. Tiến trình dạy học","content":"..."}]}; mục III có đầy đủ các hoạt động phù hợp bài, không chỉ dàn ý. Không tạo phần ghi nguồn giả. '+TABLE_5512_INSTRUCTIONS;
       const drafted=await model.generateContent(constraints+'\n'+skillInstructions('plan',identity.subject)+'\nDữ liệu: '+JSON.stringify(data));
       const initial=requiredSections(drafted.response.text());
       setBusy('4/4 – AI phản biện, đối chiếu và sửa lỗi');
       const reviewed=await model.generateContent(skillInstructions('review',identity.subject)+'\nBạn là người kiểm định chuyên môn độc lập về vai trò (cùng mô hình AI). Đọc dự thảo và dữ liệu gốc. Tìm sai lệch tên bài, số tiết, nội dung tích hợp, mã tự tạo, bài tập/đáp án, thời lượng, thiếu hoạt động; sửa bản dự thảo trực tiếp. '+constraints+' Dữ liệu và bản nháp: '+JSON.stringify({data,draft:initial}));
       let sections=requiredSections(reviewed.response.text());
       const failed=auditLesson(sections,row.integration).filter(x=>x.status==='FAIL');
+      if(!hasStructuredLessonTables(sections.find(s=>/^III\.\s/i.test(s.heading))?.content||''))failed.push({id:'activity-tables',label:'Bảng tiến trình',status:'FAIL',detail:'Thiếu bảng hai cột đúng định dạng hoặc bốn bước. '+TABLE_5512_INSTRUCTIONS});
       if(failed.length){
         setBusy('Tự sửa lỗi kiểm định');
         const repaired=await model.generateContent(constraints+'\n'+skillInstructions('review',identity.subject)+'\nSửa các lỗi kiểm định sau, chỉ trả JSON như yêu cầu: '+JSON.stringify({failed,data,draft:sections}));
         sections=requiredSections(repaired.response.text());
       }
+      if(!hasStructuredLessonTables(sections.find(s=>/^III\.\s/i.test(s.heading))?.content||''))notes.push('Bản KHBD chưa đủ bảng hoạt động bốn bước; giáo viên cần bổ sung theo mẫu bảng trước khi xuất.');
       const body=sections.map(s=>s.content).join('\n');
       const codes=(row.integration.join('\n').match(/\b\d+\.\d+\.(?:CB|TC|NC|CS)[A-Za-z0-9.-]*/gi)||[]);
       const missing=[...new Set(codes)].filter(code=>!body.includes(code));
@@ -236,6 +239,7 @@ export default function LessonPlanAgent() {
     });
   };
   const makeDoc=async(item:PlanRow,value:Result)=>{
+    if(!hasStructuredLessonTables(value.sections.find(s=>/^III\.\s/i.test(s.heading))?.content||''))throw new Error('Tiến trình của '+item.title+' chưa có đủ bảng hoạt động bốn bước. Hãy chỉnh sửa hoặc soạn lại trước khi xuất.');
     const checks=auditLesson(value.sections,item.integration);
     if(checks.some(x=>x.status==='FAIL'))throw new Error('Bài còn lỗi kiểm định: '+item.title);
     const {createLessonPlanDocx}=await import('../../lib/lessonPlanDocx');
@@ -257,6 +261,7 @@ export default function LessonPlanAgent() {
       const value=batch[item.id];
       if(!value){manifest.push(item.title+': chưa soạn');continue;}
       if(auditLesson(value.sections,item.integration).some(x=>x.status==='FAIL')){manifest.push(item.title+': còn lỗi kiểm định, không xuất');continue;}
+      if(!hasStructuredLessonTables(value.sections.find(s=>/^III\.\s/i.test(s.heading))?.content||'')){manifest.push(item.title+': thiếu bảng hoạt động, không xuất');continue;}
       const blob=await makeDoc(item,value);
       zip.file(String(i+1).padStart(3,'0')+'_'+safeDocxFileName(item.title,'KHBD'),await blob.arrayBuffer());
       count++;manifest.push(item.title+': đã kiểm tra cấu trúc DOCX; '+(value.notes.join('; ')||'vẫn cần duyệt chuyên môn'));
@@ -275,6 +280,7 @@ export default function LessonPlanAgent() {
       <h2 className="text-xl font-bold">AI Agent – Xây dựng kế hoạch bài dạy</h2>
       <p className="mt-2 text-sm">Chỉ cần Phụ lục III và giáo án cũ (nếu có). AI tự nhận diện, tìm học liệu, soạn, kiểm định và xuất Word.</p>
     </header>
+    <p className="rounded-xl border border-indigo-100 bg-indigo-50 p-3 text-sm text-indigo-900">Mẫu KHBD: Phụ lục IV Công văn 5512 (THCS/THPT), tiến trình trình bày bảng hai cột; tiểu học theo khung phù hợp cấp học.</p>
     {!auth.currentUser&&<p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Đăng nhập để sử dụng AI Agent.</p>}
     <fieldset disabled={Boolean(busy)} className="space-y-4">
       <section className={panel}>
@@ -306,10 +312,11 @@ export default function LessonPlanAgent() {
         {result.notes.map((n,i)=><p key={i} className="rounded-lg bg-amber-50 p-2 text-sm text-amber-900">{n}</p>)}
         {result.research&&<div className="space-y-2 text-sm"><details><summary>Tóm tắt học liệu tìm được</summary><p className="whitespace-pre-wrap">{result.research.text}</p></details>{result.research.sources.map((s,i)=><a key={i} href={s.uri} target="_blank" rel="noopener noreferrer" className="block break-words text-indigo-700 underline">{s.title}</a>)}{result.research.suggestions&&<iframe title="Gợi ý Google Search" sandbox="allow-popups allow-popups-to-escape-sandbox" srcDoc={result.research.suggestions} className="h-28 w-full rounded-xl border"/>}</div>}
         {row&&auditLesson(result.sections,row.integration).map(check=><div key={check.id} className="rounded-lg border p-2 text-xs"><strong>{check.status} · {check.label}</strong><p>{check.detail}</p></div>)}
+        {result.sections.filter(s=>/^III\.\s/i.test(s.heading)).map(s=><details key={s.heading} open className="rounded-xl border border-slate-200 p-3"><summary className="font-bold text-sm">Xem trước tiến trình dạng bảng</summary><div className="mt-3 space-y-2 text-sm">{parseLessonTableBlocks(s.content).map((b,i)=>b.kind==='paragraph'?<p key={i} className="whitespace-pre-wrap break-words">{b.text}</p>:<div key={i} className="overflow-x-auto"><table className="w-full table-fixed border-collapse border border-slate-400 text-left"><thead><tr className="bg-slate-100"><th className="w-1/2 border border-slate-400 p-2">Hoạt động của GV và HS</th><th className="w-1/2 border border-slate-400 p-2">Sản phẩm dự kiến và đánh giá</th></tr></thead><tbody>{b.rows.map((r,j)=><tr key={j}><td className="border border-slate-400 p-2 align-top break-words">{r[0]}</td><td className="border border-slate-400 p-2 align-top break-words">{r[1]}</td></tr>)}</tbody></table></div>)}</div>{!hasStructuredLessonTables(s.content)&&<p className="mt-2 text-amber-800">Thiếu bảng hoạt động đúng định dạng. Mỗi bảng dùng [[BANG]], bốn dòng Bước 1–4, phân cách hai ô bằng |||, kết thúc [[HET BANG]].</p>}</details>)}
         {result.sections.map((s,i)=><label key={i} className="block text-sm font-semibold">{s.heading}<textarea rows={8} className={field+' font-normal'} value={s.content} onChange={e=>{const updated={...result,sections:result.sections.map((v,j)=>j===i?{...v,content:e.target.value}:v)};setResult(updated);if(row)setBatch(old=>({...old,[row.id]:updated}));setApproved(false);setBatchApproved(false);}}/></label>)}
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}/>Đã kiểm tra nội dung, mã tích hợp, yêu cầu cần đạt và các lưu ý.</label>
         <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={autoSlides} onChange={e=>setAutoSlides(e.target.checked)}/>Tự động tạo bài trình chiếu PowerPoint sau khi tôi duyệt KHBD (dùng Gemini và tìm học liệu công khai theo từ khóa bài học).</label>
-        <button type="button" className={action} disabled={!approved||!row||auditLesson(result.sections,row.integration).some(x=>x.status==='FAIL')} onClick={exportDoc}>Xuất Word A4 (.docx)</button>
+        <button type="button" className={action} disabled={!approved||!row||!hasStructuredLessonTables(result.sections.find(s=>/^III\.\s/i.test(s.heading))?.content||'')||auditLesson(result.sections,row.integration).some(x=>x.status==='FAIL')} onClick={exportDoc}>Xuất Word A4 (.docx)</button>
       </section>}
     </fieldset>
     {approved&&autoSlides&&presentationInput&&row&&result&&!auditLesson(result.sections,row.integration).some(x=>x.status==='FAIL')&&<Suspense fallback={<p className="rounded-xl bg-indigo-50 p-3 text-sm text-indigo-800">Đang mở AI Presentation Agent…</p>}><LessonPresentationAgent key={row.id} input={presentationInput}/></Suspense>}
