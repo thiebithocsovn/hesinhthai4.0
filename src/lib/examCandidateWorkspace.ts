@@ -1,5 +1,5 @@
 import type { QuestionDefinition } from './questionEngine';
-import { practicalPartFiles, type PracticalPartConfig } from './examManualGrading';
+import { practicalPartFiles, isSubmittedPracticalFile, type PracticalPartConfig } from './examManualGrading';
 
 export const EXAM_PROFILES = {
   school: { label: 'Kiểm tra tại trường', description: 'Giao diện từng câu, điều hướng tự do, chấm điểm hiện hành.' },
@@ -51,7 +51,7 @@ export function answerState(q: ProgressQuestion, answer: unknown): AnswerState {
     }
   }
   if (q.type === 'matching') return counts((q.matchingPairs || []).filter(item => present(map[item.id])).length, q.matchingPairs?.length || 0);
-  if (q.type === 'practical') return map.kind === 'practical-file' && present(map.name) && present(map.dataUrl) ? 'complete' : 'empty';
+  if (q.type === 'practical') return isSubmittedPracticalFile(answer) ? 'complete' : 'empty';
   if (q.type === 'essay' || q.type === 'short_answer') return typeof answer === 'string' && present(answer) ? 'complete' : 'empty';
   return typeof answer === 'number' && Number.isInteger(answer) && answer >= 0 && answer < (q.options?.length || 0) ? 'complete' : 'empty';
 }
