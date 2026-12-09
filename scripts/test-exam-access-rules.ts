@@ -94,6 +94,16 @@ try {
     status: 'taking', examVersion: 'Gốc',
   };
   await assertSucceeds(setDoc(doc(guest, 'exam_sessions', guestSessionId), firstGuestSession));
+  const fileId = '12345678-1234-1234-1234-123456789abc';
+  const chunk = {teacherId: exam.teacherId, fileId, index: 0, count: 1, data: 'QUJD'};
+  const chunkPath = 'exam_sessions/' + guestSessionId + '/practical_files/' + fileId + '_0';
+  await assertSucceeds(setDoc(doc(guest, chunkPath), chunk));
+  await assertSucceeds(getDoc(doc(teacher, chunkPath)));
+  await assertFails(getDoc(doc(other, chunkPath)));
+  await assertFails(getDoc(doc(guest, chunkPath)));
+  await assertFails(updateDoc(doc(guest, chunkPath), {data:'REVG'}));
+  await assertFails(setDoc(doc(guest, 'exam_sessions/missing/practical_files/' + fileId + '_0'), chunk));
+  await assertFails(setDoc(doc(guest, 'exam_sessions/' + guestSessionId + '/practical_files/' + fileId + '_1'), {...chunk,index:1,count:2,teacherId:'teacher-two'}));
   await assertFails(setDoc(doc(guest, 'exam_sessions', guestSessionId), {
     ...firstGuestSession, startTime: new Date(Date.parse(guestTimestamp) + 1000).toISOString(),
   }));
