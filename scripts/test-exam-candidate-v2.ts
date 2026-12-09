@@ -1,3 +1,4 @@
+import { normalizePracticalLink, describeManualAnswer, practicalPartFiles, practicalPartAnswers } from '../src/lib/examManualGrading';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { answerState, examProgress, isExamProfile, questionGroup, examSection, sectionIndexes, lockTheoryAnswers, theorySubmittedAt, type ProgressQuestion } from '../src/lib/examCandidateWorkspace';
@@ -56,3 +57,18 @@ assert.deepEqual(lockTheoryAnswers(mixed,locked,'2026-12-09T05:45:00Z'),locked);
 assert.ok(runner.includes("await updateDoc(doc(db, 'exam_sessions', currentStudent.id + '_' + activeExam.id)"));
 assert.ok(runner.includes("if (!visibleIndexes.includes(index)) return null;"));
 console.info('Sequential exam: section isolation, submitted checkpoint, mixed ordering, legacy single sections and recovery marker passed.');
+
+const url = 'https://drive.google.com/file/d/test/view';
+const linkAnswer = {kind:'practical-link',url};
+assert.equal(normalizePracticalLink(' '+url+' '),url);
+for (const invalid of ['javascript:alert(1)','data:text/html,hello','http://example.com','https://user:pass@example.com','https://exa mple.com','//example.com']) assert.equal(normalizePracticalLink(invalid),undefined);
+assert.equal(answerState({id:'p',type:'practical',practicalMode:'link'},linkAnswer),'complete');
+assert.equal(answerState({id:'p',type:'practical',practicalMode:'file'},linkAnswer),'complete');
+assert.equal(answerState({id:'p',type:'practical',practicalMode:'link'},{kind:'practical-link',url:'javascript:alert(1)'}),'empty');
+const linkParts = {kind:'practical-parts',files:{a:linkAnswer,b:{kind:'practical-file',name:'test.pptx',type:'application/octet-stream',size:3,dataUrl:'data:application/octet-stream;base64,QUJD'}}};
+const linkQuestion = {id:'p',type:'practical',practicalParts:[{id:'a',mode:'link' as const,acceptedFiles:'any'},{id:'b',mode:'file' as const,acceptedFiles:'powerpoint'}]};
+assert.equal(answerState(linkQuestion,linkParts),'complete');
+assert.equal(Object.keys(practicalPartFiles(linkParts)).length,1);
+assert.equal(Object.keys(practicalPartAnswers(linkParts)).length,2);
+assert.ok(describeManualAnswer(linkQuestion,linkParts).includes(url));
+console.info('Practical link submissions: HTTPS validation, mixed parts, progress and receipt passed.');
