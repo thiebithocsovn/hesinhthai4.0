@@ -1,5 +1,5 @@
 import type { QuestionDefinition } from './questionEngine';
-import { practicalPartFiles, type PracticalPartConfig } from './examManualGrading';
+import { practicalPartAnswers, isSubmittedPracticalFile, isSubmittedPracticalLink, type PracticalPartConfig } from './examManualGrading';
 
 export const EXAM_PROFILES = {
   school: { label: 'Kiểm tra tại trường', description: 'Giao diện từng câu, điều hướng tự do, chấm điểm hiện hành.' },
@@ -27,10 +27,10 @@ function counts(done: number, total: number): AnswerState {
 }
 export function answerState(q: ProgressQuestion, answer: unknown): AnswerState {
   if (q.type === 'practical' && q.practicalParts?.length) {
-    const required = q.practicalParts.filter(part => part.mode === 'file');
+    const required = q.practicalParts.filter(part => part.mode !== 'observe');
     if (!required.length) return 'observed';
-    const files = practicalPartFiles(answer);
-    return counts(required.filter(part => Boolean(files[part.id])).length, required.length);
+    const files = practicalPartAnswers(answer);
+    return counts(required.filter(part => isSubmittedPracticalLink(files[part.id]) || (part.mode !== 'link' && isSubmittedPracticalFile(files[part.id]))).length, required.length);
   }
   if (q.type === 'practical' && q.practicalMode === 'observe') return 'observed';
   const p = q.engineQuestion?.payload;
@@ -51,7 +51,7 @@ export function answerState(q: ProgressQuestion, answer: unknown): AnswerState {
     }
   }
   if (q.type === 'matching') return counts((q.matchingPairs || []).filter(item => present(map[item.id])).length, q.matchingPairs?.length || 0);
-  if (q.type === 'practical') return map.kind === 'practical-file' && present(map.name) && present(map.dataUrl) ? 'complete' : 'empty';
+  if (q.type === 'practical') return isSubmittedPracticalLink(answer) || (q.practicalMode !== 'link' && isSubmittedPracticalFile(answer)) ? 'complete' : 'empty';
   if (q.type === 'essay' || q.type === 'short_answer') return typeof answer === 'string' && present(answer) ? 'complete' : 'empty';
   return typeof answer === 'number' && Number.isInteger(answer) && answer >= 0 && answer < (q.options?.length || 0) ? 'complete' : 'empty';
 }
