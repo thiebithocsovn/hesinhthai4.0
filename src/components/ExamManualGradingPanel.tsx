@@ -4,7 +4,8 @@ import { doc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import {
   describeManualAnswer,
-  practicalPartFiles, practicalPartLabel, practicalCriterionIndex,
+  practicalPartFiles, practicalPartAnswers, practicalPartLabel, practicalCriterionIndex,
+  isSubmittedPracticalLink, normalizePracticalLink,
   formatFileSize,
   formatPoints,
   gradeFromChecks,
@@ -52,6 +53,11 @@ interface Props {
 
 export type ExamGradeSaveState = 'idle' | 'saving' | 'saved' | 'error';
 
+function PracticalLinkView({ url }: {url: string}) {
+  const safe = normalizePracticalLink(url);
+  return safe ? <div className="rounded-xl border border-sky-200 bg-sky-50 p-3 space-y-2"><p className="text-xs font-bold text-sky-900">Liên kết bài làm · {new URL(safe).hostname}</p><p className="break-all text-sm text-slate-700">{safe}</p><a href={safe} target="_blank" rel="noopener noreferrer" className="inline-flex rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white">Mở bài làm</a><p className="text-xs text-slate-600">Kiểm tra quyền truy cập và nội dung tại thời điểm chấm. Liên kết bên ngoài có thể thay đổi; máy không tự chấm liên kết.</p></div> : <p className="text-sm text-red-700">Liên kết không hợp lệ.</p>;
+}
+
 function Highlighted({ text, keywords }: { text: string; keywords: Set<string> }) {
   if (!keywords.size) return <>{text}</>;
   return <>{highlightRuns(text, keywords).map((run, index) => run.mark ? <mark key={index} className="rounded bg-amber-200/80 px-0.5 text-inherit">{run.text}</mark> : <span key={index}>{run.text}</span>)}</>;
@@ -83,8 +89,9 @@ export function ExamGradeCard({ question, result, label, sublabel, keywords, onS
   const answer = result.answers?.[question.id];
   const file = question.type === 'practical' && isSubmittedPracticalFile(answer) ? answer : null;
   const hasAutoChecks = rubric.some(item => item.auto?.kind);
-  const parts = question.type === 'practical' && !file ? question.practicalParts || [] : [];
+  const parts = question.type === 'practical' && !file && !isSubmittedPracticalLink(answer) ? question.practicalParts || [] : [];
   const partFiles = practicalPartFiles(answer);
+  const partAnswers = practicalPartAnswers(answer);
   const [partFacts, setPartFacts] = useState<Record<string, PracticalFileFacts>>({});
   useEffect(() => {
     let cancelled = false;
@@ -173,7 +180,7 @@ export function ExamGradeCard({ question, result, label, sublabel, keywords, onS
             : <p className="rounded-xl bg-slate-50 p-3 italic text-slate-500">Học sinh không trả lời.</p>
         ) : parts.length ? null : question.practicalMode === 'observe' ? (
           <p className="flex items-center gap-2 rounded-xl bg-blue-50 p-3 text-sm text-blue-900"><Hand className="h-4 w-4" />Chấm theo quan sát bài làm trên máy của học sinh.</p>
-        ) : isSubmittedPracticalFile(answer) ? (
+        ) : isSubmittedPracticalLink(answer) ? <PracticalLinkView url={answer.url}/> : isSubmittedPracticalFile(answer) ? (
           <div className="flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 p-3">
             {answer.type.startsWith('image/') ? <a href={answer.dataUrl} download={answer.name} title="Tải ảnh"><img src={answer.dataUrl} alt={`Bài làm của ${label}`} className="max-h-72 rounded-lg border border-slate-200 object-contain" /></a> : <Paperclip className="h-6 w-6 text-emerald-600" />}
             <div className="min-w-0 flex-1"><p className="truncate font-semibold text-slate-800">{answer.name}</p><p className="text-xs text-slate-500">{formatFileSize(answer.size)}{answer.type.startsWith('image/') ? '' : ' · tải về để mở bằng Word, PowerPoint hoặc Scratch'}</p></div>
@@ -216,14 +223,15 @@ export function ExamGradeCard({ question, result, label, sublabel, keywords, onS
             return <>
               {parts.map((part, index) => {
                 const submitted = partFiles[part.id];
+                const partAnswer = partAnswers[part.id];
                 const items = rubric.filter(item => practicalCriterionIndex(item.text) === index);
                 return <section key={part.id} className="space-y-2 rounded-xl border border-slate-200 p-3">
                   <div className="flex justify-between font-semibold"><span>Ý {practicalPartLabel(index)}</span><span>{formatPoints(items.filter(item => checks.includes(item.id)).reduce((sum, item) => sum + item.points, 0))}/{formatPoints(items.reduce((sum, item) => sum + item.points, 0))}đ</span></div>
-                  {part.mode === 'observe' ? <p className="text-sm text-blue-800">Chấm trực tiếp tại lớp</p> : submitted ? <div className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-2">
+                  {part.mode === 'observe' ? <p className="text-sm text-blue-800">Chấm trực tiếp tại lớp</p> : isSubmittedPracticalLink(partAnswer) ? <PracticalLinkView url={partAnswer.url}/> : submitted ? <div className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-2">
                     {submitted.type.startsWith('image/') && <img className="max-h-48 object-contain" src={submitted.dataUrl} alt="Bài làm" />}
                     <span className="min-w-0 flex-1 break-all text-sm">{submitted.name} · {formatFileSize(submitted.size)}</span>
                     <a href={submitted.dataUrl} download={submitted.name} className="flex items-center gap-1 text-sm font-semibold text-blue-700"><Download className="h-4 w-4"/>Tải tệp</a>
-                  </div> : <p className="text-sm text-slate-500">Chưa nộp tệp</p>}
+                  </div> : <p className="text-sm text-slate-500">Chưa nộp bài</p>}
                   {renderItems(items)}
                 </section>;
               })}
