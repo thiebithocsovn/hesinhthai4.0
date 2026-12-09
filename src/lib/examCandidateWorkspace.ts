@@ -93,7 +93,7 @@ export function sectionIndexes(questions: readonly ProgressQuestion[], section: 
 }
 export function lockTheoryAnswers(questions: readonly ProgressQuestion[], answers: Record<string, unknown>, at: string): Record<string, unknown> {
   if (examSection(questions, answers) !== 'theory') return answers;
-  const locked = { ...answers, [THEORY_SUBMITTED_KEY]: at };
+  const locked: Record<string, unknown> = { ...answers, [THEORY_SUBMITTED_KEY]: at };
   // No practical work can be carried into the new section from an old unsplit client.
   for (const q of questions) if (q.type === 'practical') delete locked[q.id];
   return locked;
