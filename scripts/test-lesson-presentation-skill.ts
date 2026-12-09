@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {parseLessonSlides,lessonSourceBlocks,type LessonPresentationInput} from '../src/lib/lessonPresentationSkill';
+import {parseLessonSlides,lessonSourceBlocks,lessonPeriodCount,validateLessonTiming,type LessonPresentationInput} from '../src/lib/lessonPresentationSkill';
 const input:LessonPresentationInput={title:'Hình tam giác',subject:'Toán',grade:'5',periods:'1',sections:[{heading:'III. Tiến trình dạy học',content:'Nhận biết đáy và đường cao. Thực hành tính diện tích hình tam giác. Vận dụng vào thực tế.'}],sources:[]};
 const slide={title:'Đáy và đường cao',phase:'Hình thành kiến thức',evidence:'Nhận biết đáy và đường cao.',points:['Xác định đáy và đường cao.'],notes:'Giáo viên hướng dẫn quan sát.',layout:'content',mediaKind:'none',mediaQuery:''};
 const data={slides:[slide,{...slide,evidence:'Thực hành tính diện tích hình tam giác.'},{...slide,evidence:'Vận dụng vào thực tế.'}]};
@@ -11,3 +11,18 @@ const refs=lessonSourceBlocks(input);
 assert.equal(parseLessonSlides(JSON.stringify({slides:[{...slide,sourceId:refs[0].id,evidence:'AI paraphrase'},{...slide,sourceId:refs[0].id},{...slide,sourceId:refs[0].id}]}),input)[0].evidence,refs[0].excerpt);
 assert.throws(()=>parseLessonSlides(JSON.stringify({slides:[slide,slide,{...slide,sourceId:'KHBD-999'}]}),input));
 console.log('Lesson slide parser: 6 structural checks passed.');
+
+assert.equal(lessonPeriodCount('Tiết 31, 32, 33'),3);
+assert.equal(lessonPeriodCount('Tiết 25–26'),2);
+assert.equal(lessonPeriodCount('2 tiết'),2);
+assert.equal(lessonPeriodCount('27'),1);
+const timed=(period:number,minutes=15)=>({...slide,sourceId:refs[0].id,period,minutes,mediaKind:'diagram',diagramLabels:['Đáy','Đường cao']});
+const timedSlides=[timed(1),timed(1),timed(1)];
+assert.equal(validateLessonTiming(parseLessonSlides(JSON.stringify({slides:timedSlides}),input,true),1),45);
+assert.throws(()=>parseLessonSlides(JSON.stringify({slides:[timed(1),timed(1),timed(1,14)]}),input,true));
+assert.throws(()=>parseLessonSlides(JSON.stringify({slides:[timed(1),timed(1),timed(2)]}),input,true));
+const multi={...input,periods:'Tiết 25–26'};
+assert.equal(validateLessonTiming(parseLessonSlides(JSON.stringify({slides:[...timedSlides,timed(2),timed(2),timed(2)]}),multi,true),2),90);
+assert.throws(()=>parseLessonSlides(JSON.stringify({slides:[timed(1),timed(2),timed(1),timed(2),timed(1),timed(2)]}),multi,true));
+assert.equal(parseLessonSlides(JSON.stringify({slides:timedSlides}),input,true)[0].diagramLabels?.length,2);
+console.log('45-minute pacing, multi-period ordering and diagram metadata: 10 checks passed.');
