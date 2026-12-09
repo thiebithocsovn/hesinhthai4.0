@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { EXAM_PROFILES, examProgress, isExamProfile, questionGroup, type ExamProfile } from '../lib/examCandidateWorkspace';
+import { EXAM_PROFILES, examProgress, isExamProfile, questionGroup, examSection, sectionIndexes, lockTheoryAnswers, type ExamProfile } from '../lib/examCandidateWorkspace';
 import { ArrowLeft, BookOpen, CalendarDays, CheckCircle, Clock, Eye, EyeOff, FileText, GraduationCap, LoaderCircle, Printer, X } from 'lucide-react';
 import { collection, doc, documentId, getDoc, getDocFromServer, onSnapshot, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -209,12 +209,19 @@ export default function UnifiedStudentExamRunner({ onBack }: UnifiedStudentExamR
   const [flagged, setFlagged] = useState<Set<string>>(() => new Set());
   const [showAll, setShowAll] = useState(false);
   const [retryDraft, setRetryDraft] = useState(0);
-  const progress = useMemo(() => examProgress(activeExam?.questions || [], answers), [activeExam, answers]);
+  const [phaseSaving, setPhaseSaving] = useState(false);
+  const phaseSavingRef = useRef(false);
+  const draftEpochRef = useRef(0);
+  const section = examSection(activeExam?.questions || [], answers);
+  const visibleIndexes = sectionIndexes(activeExam?.questions || [], section);
+  const progress = examProgress(visibleIndexes.map(index => activeExam!.questions[index]), answers);
+  const fullProgress = useMemo(() => examProgress(activeExam?.questions || [], answers), [activeExam, answers]);
   const profile = isExamProfile(activeExam?.examProfile) ? EXAM_PROFILES[activeExam.examProfile] : null;
   const oneAtATime = Boolean(profile) && !showAll;
-  const safeIndex = Math.max(0, Math.min(currentIndex, (activeExam?.questions.length || 1) - 1));
+  const safeIndex = visibleIndexes.includes(currentIndex) ? currentIndex : (visibleIndexes[0] ?? 0);
   useEffect(() => { setCurrentIndex(0); setFlagged(new Set()); setShowAll(false); }, [activeExam?.id, currentStudent?.id]);
   const jumpToQuestion = (index: number) => {
+    if (!visibleIndexes.includes(index)) return;
     setCurrentIndex(index);
     window.requestAnimationFrame(() => {
       const target = document.getElementById('candidate-question-' + index);
@@ -644,7 +651,7 @@ export default function UnifiedStudentExamRunner({ onBack }: UnifiedStudentExamR
 
   // Teacher-side collection uses only answers last acknowledged by Firestore.
   useEffect(() => {
-    if (status !== 'taking' || !examLive || !draftSupported || !activeExam || !currentStudent) return;
+    if (status !== 'taking' || !examLive || !draftSupported || !activeExam || !currentStudent || phaseSaving) return;
     const draftAnswers = withExamStudentClass(answers, currentStudent.classId);
     if (answersPayloadBytes(draftAnswers) > MAX_ANSWERS_PAYLOAD_BYTES) {
       setDraftStatus('error');
@@ -652,7 +659,9 @@ export default function UnifiedStudentExamRunner({ onBack }: UnifiedStudentExamR
     }
     setDraftStatus('saving');
     let obsolete = false;
+    const epoch = draftEpochRef.current;
     const timer = window.setTimeout(() => {
+      if (phaseSavingRef.current || epoch !== draftEpochRef.current) return;
       const sessionId = `${currentStudent.id}_${activeExam.id}`;
       void updateDoc(doc(db, 'exam_sessions', sessionId), {
         draftAnswers, draftCheatEvents: cheatEvents, lastActive: new Date().toISOString(),
@@ -662,7 +671,7 @@ export default function UnifiedStudentExamRunner({ onBack }: UnifiedStudentExamR
       });
     }, 500);
     return () => { obsolete = true; window.clearTimeout(timer); };
-  }, [status, examLive, draftSupported, activeExam?.id, currentStudent?.id, answers, cheatEvents, retryDraft]);
+  }, [status, examLive, draftSupported, activeExam?.id, currentStudent?.id, answers, cheatEvents, retryDraft, phaseSaving]);
 
   useEffect(() => {
     if (status !== 'taking' || !activeExam || !startedAtRef.current) return;
@@ -675,10 +684,10 @@ export default function UnifiedStudentExamRunner({ onBack }: UnifiedStudentExamR
   }, [status, activeExam?.id, activeExam?.durationMinutes]);
 
   useEffect(() => {
-    if (status !== 'taking' || timeRemaining !== 0 || !examLive) return;
+    if (status !== 'taking' || timeRemaining !== 0 || !examLive || phaseSaving) return;
     setAutoSubmitted(true);
     void submitExam();
-  }, [status, timeRemaining, examLive]);
+  }, [status, timeRemaining, examLive, phaseSaving]);
 
   useEffect(() => {
     if (status !== 'taking' || !currentStudent || !activeExam) return;
@@ -697,7 +706,7 @@ export default function UnifiedStudentExamRunner({ onBack }: UnifiedStudentExamR
       setCheatWarning('Không được sử dụng chuột phải trong khi làm bài.');
     };
     // Practical tasks need Word, Paint or Scratch, so leaving the page is recorded for the teacher but not interrupted.
-    const allowsOtherApps = Boolean(activeExam?.questions.some(question => question.type === 'practical'));
+    const allowsOtherApps = section === 'practical' || (section === 'all' && Boolean(activeExam?.questions.some(question => question.type === 'practical')));
     const onVisibility = () => {
       if (!document.hidden) return;
       setCheatEvents(previous => ({ ...previous, tabChanges: previous.tabChanges + 1 }));
@@ -712,10 +721,59 @@ export default function UnifiedStudentExamRunner({ onBack }: UnifiedStudentExamR
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('resize', onResize);
     };
-  }, [status, activeExam]);
+  }, [status, activeExam, section]);
+
+  const submitTheory = async () => {
+    if (!activeExam || !currentStudent || section !== 'theory' || !examLive || !timeRemaining || phaseSavingRef.current || submittingRef.current) return;
+    if (!draftSupported) {
+      setLoginError('Máy chủ chưa hỗ trợ lưu phần trắc nghiệm. Hãy báo giáo viên; chưa thể mở thực hành.');
+      return;
+    }
+    phaseSavingRef.current = true;
+    draftEpochRef.current += 1;
+    setPhaseSaving(true);
+    setLoginError('');
+    const locked = lockTheoryAnswers(activeExam.questions, answers, new Date().toISOString());
+    const draftAnswers = withExamStudentClass(locked, currentStudent.classId);
+    try {
+      if (answersPayloadBytes(draftAnswers) > MAX_ANSWERS_PAYLOAD_BYTES) throw Error('Bản nộp vượt giới hạn dung lượng.');
+      // Do not unlock practical work until Firestore acknowledges this checkpoint.
+      await updateDoc(doc(db, 'exam_sessions', currentStudent.id + '_' + activeExam.id), {
+        draftAnswers, draftCheatEvents: cheatEvents, lastActive: new Date().toISOString(),
+      });
+      const snapshot: StudentResume = {
+        version: 1, teacherId: activeExam.teacherId!, examId: activeExam.id,
+        studentId: currentStudent.id, startedAt: startedAtRef.current,
+        exam: activeExam, student: currentStudent, examVersion, answers: locked, cheatEvents,
+      };
+      resumeWriteGenerationRef.current += 1;
+      try { sessionStorage.setItem(EXAM_RESUME_SESSION_KEY, JSON.stringify(snapshot)); } catch { /* Teacher recovery remains available. */ }
+      // Prevent the older encrypted draft from reopening theory after a normal reload.
+      const code = sessionStorage.getItem(EXAM_RESUME_CODE_SESSION_KEY);
+      if (code) {
+        try {
+          const key = resumeStorageKey(snapshot.teacherId, snapshot.examId, snapshot.studentId);
+          localStorage.removeItem(key);
+          localStorage.setItem(key, await encryptExamResume(snapshot, code));
+        } catch { /* The server checkpoint is available for teacher recovery. */ }
+      }
+      setAnswers(locked);
+      setCurrentIndex(sectionIndexes(activeExam.questions, 'practical')[0] ?? 0);
+      setFlagged(new Set());
+      setDraftStatus('saved');
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    } catch (error) {
+      console.error('Không thể lưu phần trắc nghiệm:', error);
+      setLoginError('Chưa nộp được phần trắc nghiệm. Kiểm tra kết nối và thử lại; phần thực hành vẫn khóa.');
+      setDraftStatus('error');
+    } finally {
+      phaseSavingRef.current = false;
+      setPhaseSaving(false);
+    }
+  };
 
   const submitExam = async () => {
-    if (!activeExam || !currentStudent || status !== 'taking' || submittingRef.current || !examLive) return;
+    if (!activeExam || !currentStudent || status !== 'taking' || submittingRef.current || phaseSavingRef.current || !examLive) return;
     const payloadBytes = answersPayloadBytes(answers);
     if (payloadBytes > MAX_ANSWERS_PAYLOAD_BYTES) {
       setLoginError(`Bài làm có tệp quá lớn (${formatFileSize(payloadBytes)}). Em hãy thay tệp bằng ảnh chụp màn hình rồi nộp lại.`);
@@ -912,7 +970,14 @@ export default function UnifiedStudentExamRunner({ onBack }: UnifiedStudentExamR
 
       {status === 'taking' && activeExam && (
         <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col p-4 md:p-6">
-          <div className="sticky top-[65px] z-20 mb-4 flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div><h2 className="font-bold text-slate-800">{activeExam.title}</h2><p className="text-xs text-slate-500">Đã hoàn thành {progress.complete}/{activeExam.questions.length} câu{progress.partial > 0 ? ' · ' + progress.partial + ' câu còn thiếu ý' : ''}</p></div><div className={`flex items-center gap-2 rounded-xl px-4 py-2 font-mono text-xl font-bold ${timeRemaining !== null && timeRemaining < 300 ? 'bg-red-100 text-red-600' : 'bg-slate-100 text-slate-700'}`}><Clock className="h-5 w-5" />{timeRemaining !== null ? formatTime(timeRemaining) : '00:00'}</div></div>
+          <div className="sticky top-[65px] z-20 mb-4 flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div><h2 className="font-bold text-slate-800">{activeExam.title}</h2><p className="text-xs text-slate-500">Đã hoàn thành {progress.complete}/{visibleIndexes.length} câu{progress.partial > 0 ? ' · ' + progress.partial + ' câu còn thiếu ý' : ''}</p></div><div className={`flex items-center gap-2 rounded-xl px-4 py-2 font-mono text-xl font-bold ${timeRemaining !== null && timeRemaining < 300 ? 'bg-red-100 text-red-600' : 'bg-slate-100 text-slate-700'}`}><Clock className="h-5 w-5" />{timeRemaining !== null ? formatTime(timeRemaining) : '00:00'}</div></div>
+          {section !== 'all' && <section className="mb-4 rounded-xl border border-teal-200 bg-white p-4" aria-label="Giai đoạn làm bài">
+            <div className="grid grid-cols-2 gap-2 text-sm font-semibold">
+              <div className={section === 'theory' ? 'rounded-lg bg-blue-100 p-3 text-blue-900' : 'rounded-lg bg-emerald-100 p-3 text-emerald-900'}>1. Trắc nghiệm / lý thuyết {section === 'practical' ? '✓ Đã nộp và khóa' : '· Đang làm'}</div>
+              <div className={section === 'practical' ? 'rounded-lg bg-blue-100 p-3 text-blue-900' : 'rounded-lg bg-slate-100 p-3 text-slate-500'}>2. Thực hành {section === 'theory' ? '· Đang khóa' : '· Đang làm'}</div>
+            </div>
+            <p className="mt-2 text-sm text-slate-600">{section === 'theory' ? 'Em phải nộp phần trắc nghiệm / lý thuyết trước. Sau khi nộp không được quay lại sửa đáp án. Chưa được mở ứng dụng khác.' : 'Phần trắc nghiệm đã được ghi nhận. Em chỉ làm phần thực hành và có thể mở ứng dụng cần thiết theo yêu cầu đề.'} Đồng hồ của cả kỳ thi tiếp tục chạy.</p>
+          </section>}
           <section aria-label="Điều hướng câu hỏi" className="mb-4 rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div><h3 className="text-sm font-bold text-slate-900">Danh sách câu hỏi</h3><p className="text-xs text-slate-500">{profile?.label || 'Chế độ đề cũ'} · {progress.empty} chưa trả lời · {progress.partial} chưa đủ ý{progress.observed ? ' · ' + progress.observed + ' chấm tại lớp' : ''}</p></div>
@@ -920,7 +985,8 @@ export default function UnifiedStudentExamRunner({ onBack }: UnifiedStudentExamR
             </div>
             <div className="max-h-40 overflow-y-auto">
               <div className="flex flex-wrap gap-1.5">{activeExam.questions.map((question,index) => {
-                const state = progress.states[index];
+                if (!visibleIndexes.includes(index)) return null;
+                const state = fullProgress.states[index];
                 const marked = flagged.has(question.id);
                 return <button key={question.id} type="button" onClick={() => jumpToQuestion(index)}
                   aria-current={safeIndex === index ? 'step' : undefined}
@@ -932,8 +998,9 @@ export default function UnifiedStudentExamRunner({ onBack }: UnifiedStudentExamR
             </div>
             <p className="mt-3 text-xs text-slate-500">Xanh: hoàn thành · Vàng: chưa đủ ý · Trắng: chưa trả lời/chấm tại lớp · ★: xem lại (trong phiên hiện tại)</p>
           </section>
-          <fieldset disabled={submitting || !examLive} className="space-y-5 pb-44">
+          <fieldset disabled={submitting || phaseSaving || !examLive} className="space-y-5 pb-44">
             {activeExam.questions.map((question, index) => {
+              if (!visibleIndexes.includes(index)) return null;
               const engine = engineQuestionForExam(question);
               return (
                 <section key={question.id} id={'candidate-question-' + index} tabIndex={-1} hidden={oneAtATime && index !== safeIndex} className="scroll-mt-40 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
@@ -955,11 +1022,11 @@ export default function UnifiedStudentExamRunner({ onBack }: UnifiedStudentExamR
               );
             })}
             {oneAtATime && <div className="flex justify-between gap-3">
-              <button type="button" disabled={safeIndex === 0} onClick={() => jumpToQuestion(safeIndex-1)} className="rounded-xl border bg-white px-5 py-3 font-semibold disabled:opacity-40">← Câu trước</button>
-              <button type="button" disabled={safeIndex >= activeExam.questions.length-1} onClick={() => jumpToQuestion(safeIndex+1)} className="rounded-xl bg-blue-600 px-5 py-3 font-semibold text-white disabled:opacity-40">Câu tiếp →</button>
+              <button type="button" disabled={visibleIndexes.indexOf(safeIndex) <= 0} onClick={() => jumpToQuestion(visibleIndexes[visibleIndexes.indexOf(safeIndex)-1])} className="rounded-xl border bg-white px-5 py-3 font-semibold disabled:opacity-40">← Câu trước</button>
+              <button type="button" disabled={visibleIndexes.indexOf(safeIndex) >= visibleIndexes.length-1} onClick={() => jumpToQuestion(visibleIndexes[visibleIndexes.indexOf(safeIndex)+1])} className="rounded-xl bg-blue-600 px-5 py-3 font-semibold text-white disabled:opacity-40">Câu tiếp →</button>
             </div>}
           </fieldset>
-          <div className="fixed bottom-0 left-0 right-0 z-20 border-t border-slate-200 bg-white/95 p-4 backdrop-blur"><div className="mx-auto flex max-w-4xl items-center justify-between"><div><span className="text-sm text-slate-500">{!examLive ? 'Mất kết nối máy chủ: bài làm đang tạm khóa.' : !draftSupported ? 'Hệ thống chưa bật lưu nháp trên Firebase; cần giáo viên cập nhật cấu hình.' : draftStatus === 'error' ? 'Bản nháp chưa được đồng bộ – hãy kiểm tra mạng.' : draftStatus === 'saving' ? 'Đang đồng bộ bài làm…' : draftStatus === 'saved' ? 'Máy chủ đã xác nhận lưu bản nháp.' : 'Đang chờ đồng bộ bản nháp.'}</span>{draftStatus === 'error' && draftSupported && examLive && <button type="button" onClick={() => setRetryDraft(v => v+1)} className="ml-2 text-sm font-semibold text-blue-700 underline">Thử đồng bộ lại</button>}{loginError && <p role="alert" className="text-sm text-red-600">{loginError}</p>}</div><button type="button" disabled={submitting || !examLive} onClick={() => setShowSubmitConfirm(true)} className="rounded-xl bg-blue-600 px-7 py-3 font-bold text-white hover:bg-blue-700 disabled:opacity-50">{submitting ? 'Đang lưu bài…' : 'Nộp bài'}</button></div></div>
+          <div className="fixed bottom-0 left-0 right-0 z-20 border-t border-slate-200 bg-white/95 p-4 backdrop-blur"><div className="mx-auto flex max-w-4xl items-center justify-between"><div><span className="text-sm text-slate-500">{!examLive ? 'Mất kết nối máy chủ: bài làm đang tạm khóa.' : !draftSupported ? 'Hệ thống chưa bật lưu nháp trên Firebase; cần giáo viên cập nhật cấu hình.' : draftStatus === 'error' ? 'Bản nháp chưa được đồng bộ – hãy kiểm tra mạng.' : draftStatus === 'saving' ? 'Đang đồng bộ bài làm…' : draftStatus === 'saved' ? 'Máy chủ đã xác nhận lưu bản nháp.' : 'Đang chờ đồng bộ bản nháp.'}</span>{draftStatus === 'error' && draftSupported && examLive && <button type="button" onClick={() => setRetryDraft(v => v+1)} className="ml-2 text-sm font-semibold text-blue-700 underline">Thử đồng bộ lại</button>}{loginError && <p role="alert" className="text-sm text-red-600">{loginError}</p>}</div><button type="button" disabled={submitting || phaseSaving || !examLive} onClick={() => setShowSubmitConfirm(true)} className="rounded-xl bg-blue-600 px-7 py-3 font-bold text-white hover:bg-blue-700 disabled:opacity-50">{submitting || phaseSaving ? 'Đang lưu bài…' : section === 'theory' ? 'Nộp trắc nghiệm & chuyển thực hành' : 'Nộp bài thi'}</button></div></div>
         </main>
       )}
 
@@ -984,7 +1051,7 @@ export default function UnifiedStudentExamRunner({ onBack }: UnifiedStudentExamR
       )}
 
       {showReceipt && receiptHtml && <ExamReceiptDialog html={receiptHtml} onClose={() => setShowReceipt(false)} />}
-      {showSubmitConfirm && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"><div className="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-xl"><h3 className="text-xl font-bold">Xác nhận nộp bài</h3><p className="my-4 text-sm text-slate-500">Sau khi nộp, em không thể thay đổi đáp án. {progress.empty + progress.partial > 0 && <strong className="block mt-2 text-amber-800">Còn {progress.empty} câu chưa trả lời, {progress.partial} câu chưa đủ ý.</strong>}</p><div className="flex justify-center gap-3"><button type="button" onClick={() => setShowSubmitConfirm(false)} className="rounded-lg px-5 py-2 text-slate-600 hover:bg-slate-100">Hủy</button><button type="button" disabled={submitting} onClick={() => { setShowSubmitConfirm(false); void submitExam(); }} className="rounded-lg bg-blue-600 px-5 py-2 font-semibold text-white">Nộp bài</button></div></div></div>}
+      {showSubmitConfirm && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"><div className="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-xl"><h3 className="text-xl font-bold">{section === 'theory' ? 'Nộp phần trắc nghiệm?' : 'Xác nhận nộp bài'}</h3><p className="my-4 text-sm text-slate-500">{section === 'theory' ? 'Nộp phần trắc nghiệm / lý thuyết sẽ khóa vĩnh viễn phần này trong giao diện và mở phần thực hành. Không thể quay lại sửa đáp án.' : 'Sau khi nộp, em không thể thay đổi đáp án.'} {progress.empty + progress.partial > 0 && <strong className="block mt-2 text-amber-800">Còn {progress.empty} câu chưa trả lời, {progress.partial} câu chưa đủ ý.</strong>}</p><div className="flex justify-center gap-3"><button type="button" onClick={() => setShowSubmitConfirm(false)} className="rounded-lg px-5 py-2 text-slate-600 hover:bg-slate-100">Hủy</button><button type="button" disabled={submitting} onClick={() => { setShowSubmitConfirm(false); if (section === 'theory') void submitTheory(); else void submitExam(); }} className="rounded-lg bg-blue-600 px-5 py-2 font-semibold text-white">Nộp bài</button></div></div></div>}
       {cheatWarning && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-red-900/40 p-4 backdrop-blur-sm"><div className="w-full max-w-sm rounded-2xl border-2 border-red-400 bg-white p-6 text-center shadow-xl"><div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-red-100 text-red-600"><X className="h-7 w-7" /></div><h3 className="text-lg font-bold">Cảnh báo</h3><p className="my-3 text-sm text-slate-600">{cheatWarning}</p><button type="button" onClick={() => setCheatWarning('')} className="w-full rounded-xl bg-red-600 px-4 py-2.5 font-bold text-white">Tôi đã hiểu</button></div></div>}
     </div>
   );
