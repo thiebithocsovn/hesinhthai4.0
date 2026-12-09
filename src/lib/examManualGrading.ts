@@ -9,6 +9,34 @@ import type { QuestionDefinition } from './questionEngine';
 
 export type ManualQuestionType = 'essay' | 'practical';
 export type PracticalMode = 'file' | 'observe';
+export interface PracticalPartConfig { id: string; mode: PracticalMode; acceptedFiles: string }
+export interface PracticalPromptPart { id: string; html: string }
+export interface SubmittedPracticalParts { kind: 'practical-parts'; files: Record<string, SubmittedPracticalFile> }
+export function practicalPartLabel(index: number): string { return String.fromCharCode(97 + index) + ')'; }
+export function practicalCriterionIndex(text: string): number {
+  const match = /^Ý ([a-z])\) — /.exec(text);
+  return match ? match[1].charCodeAt(0) - 97 : -1;
+}
+export function readPracticalPrompt(html: string): { main: string; parts: PracticalPromptPart[] } {
+  if (!html.includes('data-exam-practical-part=') || typeof document === 'undefined') return { main: html, parts: [] };
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const parts: PracticalPromptPart[] = [];
+  for (const node of Array.from(template.content.children)) {
+    const id = node.getAttribute('data-exam-practical-part');
+    const body = Array.from(node.children).find(child => child.hasAttribute('data-exam-practical-body'));
+    if (!id || !/^[a-zA-Z0-9-]+$/.test(id) || !body || parts.some(part => part.id === id)) continue;
+    parts.push({ id, html: body.innerHTML });
+    node.remove();
+  }
+  return { main: template.innerHTML, parts };
+}
+export function practicalPartFiles(value: unknown): Record<string, SubmittedPracticalFile> {
+  if (!value || typeof value !== 'object') return {};
+  const answer = value as Partial<SubmittedPracticalParts>;
+  if (answer.kind !== 'practical-parts' || !answer.files || typeof answer.files !== 'object') return {};
+  return Object.fromEntries(Object.entries(answer.files).filter(([, file]) => isSubmittedPracticalFile(file)));
+}
 
 export interface RubricItem {
   id: string;
@@ -26,6 +54,8 @@ export interface GradableQuestion {
   sampleAnswer?: string;
   practicalMode?: PracticalMode;
   acceptedFiles?: string;
+  practicalParts?: PracticalPartConfig[];
+  text?: string;
   engineQuestion?: QuestionDefinition;
   correctTextAnswer?: string;
 }
@@ -217,8 +247,14 @@ export function isSubmittedPracticalFile(value: unknown): value is SubmittedPrac
 /** Short text used in tables, exports and printed receipts. */
 export function describeManualAnswer(question: GradableQuestion, answer: unknown): string {
   if (question.type === 'practical') {
+    // Old submissions still carry one file, even when a teacher edits the exam later.
+    if (isSubmittedPracticalFile(answer)) return `Tệp: ${answer.name}`;
+    if (question.practicalParts?.length) {
+      const files = practicalPartFiles(answer);
+      return question.practicalParts.map((part, index) => `${practicalPartLabel(index)} ${part.mode === 'observe' ? 'Chấm trực tiếp tại lớp' : files[part.id] ? 'Tệp: ' + files[part.id].name : 'Chưa nộp tệp'}`).join('; ');
+    }
     if (question.practicalMode === 'observe') return 'Chấm trực tiếp tại lớp';
-    return isSubmittedPracticalFile(answer) ? `Tệp: ${answer.name}` : 'Chưa nộp tệp';
+    return 'Chưa nộp tệp';
   }
   const text = typeof answer === 'string' ? answer.trim() : '';
   return text || 'Không trả lời';
