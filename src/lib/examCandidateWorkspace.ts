@@ -1,4 +1,5 @@
 import type { QuestionDefinition } from './questionEngine';
+import { practicalPartFiles, type PracticalPartConfig } from './examManualGrading';
 
 export const EXAM_PROFILES = {
   school: { label: 'Kiểm tra tại trường', description: 'Giao diện từng câu, điều hướng tự do, chấm điểm hiện hành.' },
@@ -16,6 +17,7 @@ export interface ProgressQuestion {
   engineQuestion?: QuestionDefinition;
   matchingPairs?: readonly { id: string }[];
   practicalMode?: string;
+  practicalParts?: PracticalPartConfig[];
   options?: readonly string[];
 }
 export type AnswerState = 'empty' | 'partial' | 'complete' | 'observed';
@@ -24,6 +26,12 @@ function counts(done: number, total: number): AnswerState {
   return done === 0 || total === 0 ? 'empty' : done >= total ? 'complete' : 'partial';
 }
 export function answerState(q: ProgressQuestion, answer: unknown): AnswerState {
+  if (q.type === 'practical' && q.practicalParts?.length) {
+    const required = q.practicalParts.filter(part => part.mode === 'file');
+    if (!required.length) return 'observed';
+    const files = practicalPartFiles(answer);
+    return counts(required.filter(part => Boolean(files[part.id])).length, required.length);
+  }
   if (q.type === 'practical' && q.practicalMode === 'observe') return 'observed';
   const p = q.engineQuestion?.payload;
   const list = Array.isArray(answer) ? answer : [];

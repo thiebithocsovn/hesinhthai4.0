@@ -2,12 +2,15 @@ import { useRef, useState } from 'react';
 import { FileUp, Hand, LoaderCircle, Paperclip, Trash2 } from 'lucide-react';
 import {
   formatFileSize,
+  practicalPartFiles, practicalPartLabel, practicalCriterionIndex, readPracticalPrompt,
   formatPoints,
   isSubmittedPracticalFile,
   PRACTICAL_FILE_PRESETS,
   readPracticalFile,
   type GradableQuestion,
 } from '../lib/examManualGrading';
+
+import { examQuestionHtml } from '../lib/examQuestionContent';
 
 interface Props {
   question: GradableQuestion;
@@ -19,6 +22,31 @@ const ESSAY_LIMIT = 5000;
 
 /** Student input for essay (tự luận) and practical (thực hành) questions. */
 export default function ExamManualStudentQuestion({ question, answer, onChange }: Props) {
+  const filesRef = useRef(practicalPartFiles(answer));
+  filesRef.current = practicalPartFiles(answer);
+  if (question.type !== 'practical' || !question.practicalParts?.length) {
+    return <SingleManualStudentQuestion question={question} answer={answer} onChange={onChange} />;
+  }
+  const prompt = readPracticalPrompt(question.text || '');
+  return <div className="space-y-4">
+    {question.practicalParts.map((part, index) => (
+      <section key={part.id} className="space-y-3 rounded-xl border border-slate-200 p-3">
+        <h4 className="font-bold text-teal-800">Ý {practicalPartLabel(index)}</h4>
+        <div className="break-words [&_img]:max-w-full" dangerouslySetInnerHTML={{ __html: examQuestionHtml(prompt.parts.find(p => p.id === part.id)?.html || '') }} />
+        <SingleManualStudentQuestion question={{ ...question, practicalParts: [], practicalMode: part.mode, acceptedFiles: part.acceptedFiles, rubric: (question.rubric || []).filter(item => practicalCriterionIndex(item.text) === index) }} answer={filesRef.current[part.id]} onChange={value => {
+          const next = { ...filesRef.current };
+          if (isSubmittedPracticalFile(value)) next[part.id] = value;
+          else delete next[part.id];
+          filesRef.current = next;
+          onChange({ kind: 'practical-parts', files: next });
+        }} />
+      </section>
+    ))}
+    {(question.rubric || []).some(item => practicalCriterionIndex(item.text) < 0) && <div className="rounded-xl bg-slate-50 p-3 text-sm"><b>Yêu cầu chung</b>{(question.rubric || []).filter(item => practicalCriterionIndex(item.text) < 0).map(item => <p key={item.id}>{item.text} · {formatPoints(item.points)}đ</p>)}</div>}
+    <p className="text-xs text-slate-500">Tệp mỗi ý được lưu riêng. Tổng dung lượng toàn bộ bài thi bị giới hạn; hãy chọn tệp nhỏ.</p>
+  </div>;
+}
+function SingleManualStudentQuestion({ question, answer, onChange }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

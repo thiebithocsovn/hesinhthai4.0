@@ -38,6 +38,7 @@ export interface ReceiptQuestion {
   points?: number;
   rubric?: RubricItem[];
   practicalMode?: 'file' | 'observe';
+  practicalParts?: import('./examManualGrading').PracticalPartConfig[];
   sampleAnswer?: string;
 }
 

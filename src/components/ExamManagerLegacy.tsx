@@ -95,6 +95,7 @@ interface Question {
   sampleAnswer?: string;
   practicalMode?: PracticalMode;
   acceptedFiles?: string;
+  practicalParts?: import('../lib/examManualGrading').PracticalPartConfig[];
 }
 
 // Subparts are kept in question HTML, preserving the existing exam storage and student/receipt views.
@@ -828,7 +829,13 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
           throw new Error('Bạn không có quyền thay đổi kỳ thi của giáo viên khác.');
         }
         const previousExam = exams.find(exam => exam.id === editingExam.id) || editingExam;
-        const examToSave = synchronizeExamVersions(editingExam, previousExam);
+        const normalized = { ...editingExam, questions: editingExam.questions.map(q => {
+          if (q.type !== 'practical') return q;
+          const parts = readPracticalPrompt(q.text).parts;
+          if (!parts.length) { const { practicalParts: _removed, ...rest } = q; return rest; }
+          return { ...q, practicalParts: parts.map(part => q.practicalParts?.find(config => config.id === part.id) || { id: part.id, mode: q.practicalMode || 'file', acceptedFiles: q.acceptedFiles || 'any' }) };
+        }) };
+        const examToSave = synchronizeExamVersions(normalized, previousExam);
         await synchronizeExamPublication(examToSave, previousExam);
         setIsExamModalOpen(false);
         setEditingExam(null);
@@ -974,7 +981,7 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
       const { main, parts } = readPracticalPrompt(q.text);
       const index = parts.findIndex(part => part.id === id);
       if (index < 0) return q;
-      return { ...q, text: writePracticalPrompt(main, parts.filter(part => part.id !== id)),
+      return { ...q, text: writePracticalPrompt(main, parts.filter(part => part.id !== id)), practicalParts: (q.practicalParts || []).filter(part => part.id !== id),
         rubric: (q.rubric || []).map(item => {
           const assigned = partIndex(item.text);
           return assigned < index || assigned >= parts.length ? item : { ...item, text: partCriterion(item.text, assigned === index ? -1 : assigned - 1) };
@@ -3558,7 +3565,15 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
                               </button>
                             </div>
                             {!prompt.parts.length && <p className="text-xs text-slate-500">Thêm ý nếu câu có nhiều nhiệm vụ. Câu một nhiệm vụ vẫn dùng nội dung chung như trước.</p>}
-                            {prompt.parts.map((part, index) => (
+                            {prompt.parts.map((part, index) => {
+                              const config = q.practicalParts?.find(entry => entry.id === part.id) || { id: part.id, mode: q.practicalMode || 'file', acceptedFiles: q.acceptedFiles || 'any' };
+                              const setPartConfig = (patch: Partial<import('../lib/examManualGrading').PracticalPartConfig>) => updatePractical(q.id, current => ({
+                                ...current, practicalParts: readPracticalPrompt(current.text).parts.map(p => {
+                                  const previous = current.practicalParts?.find(entry => entry.id === p.id) || { id: p.id, mode: current.practicalMode || 'file', acceptedFiles: current.acceptedFiles || 'any' };
+                                  return p.id === part.id ? { ...previous, ...patch } : previous;
+                                })
+                              }));
+                              return (
                               <div key={part.id} className="space-y-2 rounded-lg border border-slate-200 bg-white p-3">
                                 <div className="flex flex-wrap items-center gap-2">
                                   <span className="font-bold text-teal-800">Ý {partLabel(index)}</span>
@@ -3570,34 +3585,19 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
                                   const { main, parts } = readPracticalPrompt(current.text);
                                   return parts.some(entry => entry.id === part.id) ? { ...current, text: writePracticalPrompt(main, parts.map(entry => entry.id === part.id ? { ...entry, html: val } : entry)) } : current;
                                 })} placeholder={'Nhập yêu cầu của ý ' + partLabel(index)} minHeight="min-h-[48px]" />
-                              </div>
-                            ))}
-                            {prompt.parts.length > 0 && <p className="text-xs text-slate-500">Chọn ý tương ứng cho từng tiêu chí bên dưới. Cách nộp bài áp dụng chung cho cả câu.</p>}
-                          </section>
-                        )}
-                      </div>
-
-                      <div className="grid grid-cols-1 gap-3">
-                        {isManualQuestion(q) ? (
-                          <div className="flex flex-col gap-4">
-                            {q.type === 'essay' && (
-                              <label className="flex flex-col gap-1 text-sm font-medium text-slate-700">Gợi ý đáp án (chỉ giáo viên thấy khi chấm)
-                                <textarea value={q.sampleAnswer || ''} onChange={event => handleUpdateQuestion(q.id, 'sampleAnswer', event.target.value)} rows={3} placeholder="Ví dụ: Không chia sẻ mật khẩu cho người khác; đặt mật khẩu dài, khó đoán…" className="w-full rounded-lg border border-slate-300 px-3 py-2 font-normal focus:border-violet-500 focus:ring-2 focus:ring-violet-100" />
-                              </label>
-                            )}
-                            {q.type === 'practical' && (
+                            {(
                               <div className="flex flex-col gap-3 rounded-lg border border-emerald-200 bg-emerald-50/60 p-3">
                                 <div className="flex flex-wrap gap-2 text-sm">
                                   <span className="font-medium text-slate-700">Cách nhận bài:</span>
                                   {([['file', 'Học sinh nộp tệp bài làm'], ['observe', 'Giáo viên chấm trực tiếp tại lớp']] as const).map(([mode, label]) => (
-                                    <label key={mode} className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 ${ (q.practicalMode || 'file') === mode ? 'border-emerald-500 bg-white font-semibold text-emerald-800' : 'border-emerald-200 text-slate-600'}`}>
-                                      <input type="radio" name={`practical-mode-${q.id}`} checked={(q.practicalMode || 'file') === mode} onChange={() => handleUpdateQuestion(q.id, 'practicalMode', mode)} />{label}
+                                    <label key={mode} className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 ${ config.mode === mode ? 'border-emerald-500 bg-white font-semibold text-emerald-800' : 'border-emerald-200 text-slate-600'}`}>
+                                      <input type="radio" name={`practical-mode-${q.id}-${part.id}`} checked={config.mode === mode} onChange={() => setPartConfig({ mode })} />{label}
                                     </label>
                                   ))}
                                 </div>
-                                {(q.practicalMode || 'file') === 'file' ? (
+                                {config.mode === 'file' ? (
                                   <label className="flex flex-wrap items-center gap-2 text-sm text-slate-700">Loại tệp học sinh nộp:
-                                    <select value={q.acceptedFiles || 'any'} onChange={event => handleUpdateQuestion(q.id, 'acceptedFiles', event.target.value)} className="rounded-lg border border-slate-300 bg-white px-2 py-1">
+                                    <select value={config.acceptedFiles} onChange={event => setPartConfig({ acceptedFiles: event.target.value })} className="rounded-lg border border-slate-300 bg-white px-2 py-1">
                                       {PRACTICAL_FILE_PRESETS.map(preset => <option key={preset.id} value={preset.id}>{preset.label}</option>)}
                                     </select>
                                     <span className="text-xs text-slate-500">Tối đa 500 KB/tệp; ảnh được tự thu nhỏ.</span>
@@ -3607,20 +3607,21 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
                                 )}
                               </div>
                             )}
+
                             <div className="flex flex-col gap-2">
                               <div className="flex items-center justify-between">
-                                <span className="text-sm font-semibold text-slate-700">{q.type === 'essay' ? 'Các ý chấm' : 'Tiêu chí chấm'} (tích khi chấm, điểm tự cộng)</span>
-                                <button type="button" onClick={() => handleUpdateRubric(q.id, rubric => [...rubric, newRubricItem('', 0.5)])} className="flex items-center gap-1 text-sm font-medium text-blue-600 hover:text-blue-800"><Plus className="h-4 w-4" />Thêm {q.type === 'essay' ? 'ý' : 'tiêu chí'}</button>
+                                <span className="text-sm font-semibold text-slate-700">{q.type === 'essay' ? 'Các ý chấm' : 'Tiêu chí chấm'} ý {partLabel(index)} (tích khi chấm, điểm tự cộng)</span>
+                                <button type="button" onClick={() => handleUpdateRubric(q.id, rubric => [...rubric, newRubricItem(partCriterion('', index), 0.25)])} className="flex items-center gap-1 text-sm font-medium text-blue-600 hover:text-blue-800"><Plus className="h-4 w-4" />Thêm {q.type === 'essay' ? 'ý' : 'tiêu chí'}</button>
                               </div>
-                              {q.type === 'practical' && (q.practicalMode || 'file') === 'file' && autoCheckOptionsFor(q.acceptedFiles).length > 0 && (
+                              {q.type === 'practical' && config.mode === 'file' && autoCheckOptionsFor(config.acceptedFiles).length > 0 && (
                                 <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-sky-50 p-2">
                                   <span className="text-xs font-semibold text-sky-900">Thêm nhanh tiêu chí máy tự kiểm tra:</span>
-                                  {autoCheckOptionsFor(q.acceptedFiles).map(option => (
-                                    <button key={option.kind} type="button" onClick={() => handleUpdateRubric(q.id, rubric => [...rubric, { ...newRubricItem(option.criterion, 0.5), auto: { kind: option.kind, ...(option.defaultValue ? { value: option.defaultValue } : {}) } }])} className="rounded-full border border-sky-200 bg-white px-2.5 py-1 text-xs font-medium text-sky-800 hover:bg-sky-100">+ {option.criterion}</button>
+                                  {autoCheckOptionsFor(config.acceptedFiles).map(option => (
+                                    <button key={option.kind} type="button" onClick={() => handleUpdateRubric(q.id, rubric => [...rubric, { ...newRubricItem(partCriterion(option.criterion, index), 0.5), auto: { kind: option.kind, ...(option.defaultValue ? { value: option.defaultValue } : {}) } }])} className="rounded-full border border-sky-200 bg-white px-2.5 py-1 text-xs font-medium text-sky-800 hover:bg-sky-100">+ {option.criterion}</button>
                                   ))}
                                 </div>
                               )}
-                              {(q.rubric || []).map((item, itemIndex) => (
+                              {(q.rubric || []).filter(item => partIndex(item.text) === index).map((item, itemIndex) => (
                                 <div key={item.id} className="flex flex-col gap-1">
                                 <div className="flex items-center gap-2">
                                   <span className="w-6 shrink-0 text-center text-sm font-bold text-slate-400">{itemIndex + 1}</span>
@@ -3644,7 +3645,109 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
                                       </select>
                                     </label>
                                   )}
-                                  {q.type === 'practical' && (q.practicalMode || 'file') === 'file' && autoCheckOptionsFor(q.acceptedFiles).length > 0 && (
+                                  {q.type === 'practical' && config.mode === 'file' && autoCheckOptionsFor(config.acceptedFiles).length > 0 && (
+                                  <div className="ml-8 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                                    <span>Máy kiểm tra:</span>
+                                    <select value={item.auto?.kind || ''} onChange={event => {
+                                      const option = autoCheckOption(event.target.value);
+                                      handleUpdateRubric(q.id, rubric => rubric.map(entry => entry.id !== item.id ? entry : option ? { ...entry, auto: { kind: option.kind, ...(option.defaultValue ? { value: option.defaultValue } : {}) } } : (({ auto: _removed, ...rest }) => rest)(entry)));
+                                    }} className="rounded-md border border-slate-300 bg-white px-2 py-1" aria-label={`Máy kiểm tra tiêu chí ${itemIndex + 1}`}>
+                                      <option value="">Không – thầy cô tự xem</option>
+                                      {autoCheckOptionsFor(config.acceptedFiles).map(option => <option key={option.kind} value={option.kind}>{option.label}</option>)}
+                                    </select>
+                                    {autoCheckOption(item.auto?.kind)?.input && (
+                                      <input
+                                        type={autoCheckOption(item.auto?.kind)?.input === 'number' ? 'number' : 'text'}
+                                        min={1}
+                                        value={item.auto?.value || ''}
+                                        placeholder={autoCheckOption(item.auto?.kind)?.placeholder || ''}
+                                        onChange={event => handleUpdateRubric(q.id, rubric => rubric.map(entry => entry.id === item.id && entry.auto ? { ...entry, auto: { ...entry.auto, value: event.target.value.slice(0, 120) } } : entry))}
+                                        className={`rounded-md border border-slate-300 px-2 py-1 ${autoCheckOption(item.auto?.kind)?.input === 'number' ? 'w-16' : 'w-56'}`}
+                                        aria-label={`Giá trị máy kiểm tra tiêu chí ${itemIndex + 1}`}
+                                      />
+                                    )}
+                                  </div>
+                                )}
+                                </div>
+                              ))}
+                              {!(q.rubric || []).some(item => partIndex(item.text) === index) && <p className="text-xs text-amber-700">Chưa có tiêu chí cho ý này. Thêm tiêu chí để xác định điểm của ý.</p>}
+                            </div>
+                              </div>
+                            ); })}
+                            {prompt.parts.length > 0 && <p className="text-xs text-slate-500">Mỗi ý nhận bài riêng. Tổng dung lượng bài thi vẫn bị giới hạn; tiêu chí cũ chưa phân ý được giữ lại để chuyển vào đúng ý.</p>}
+                          </section>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-3">
+                        {isManualQuestion(q) ? (
+                          <div className="flex flex-col gap-4">
+                            {q.type === 'essay' && (
+                              <label className="flex flex-col gap-1 text-sm font-medium text-slate-700">Gợi ý đáp án (chỉ giáo viên thấy khi chấm)
+                                <textarea value={q.sampleAnswer || ''} onChange={event => handleUpdateQuestion(q.id, 'sampleAnswer', event.target.value)} rows={3} placeholder="Ví dụ: Không chia sẻ mật khẩu cho người khác; đặt mật khẩu dài, khó đoán…" className="w-full rounded-lg border border-slate-300 px-3 py-2 font-normal focus:border-violet-500 focus:ring-2 focus:ring-violet-100" />
+                              </label>
+                            )}
+                            {q.type === 'practical' && !prompt?.parts.length && (
+                              <div className="flex flex-col gap-3 rounded-lg border border-emerald-200 bg-emerald-50/60 p-3">
+                                <div className="flex flex-wrap gap-2 text-sm">
+                                  <span className="font-medium text-slate-700">Cách nhận bài:</span>
+                                  {([['file', 'Học sinh nộp tệp bài làm'], ['observe', 'Giáo viên chấm trực tiếp tại lớp']] as const).map(([mode, label]) => (
+                                    <label key={mode} className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 ${ (q.practicalMode || 'file') === mode ? 'border-emerald-500 bg-white font-semibold text-emerald-800' : 'border-emerald-200 text-slate-600'}`}>
+                                      <input type="radio" name={`practical-mode-${q.id}`} checked={(q.practicalMode || 'file') === mode} onChange={() => handleUpdateQuestion(q.id, 'practicalMode', mode)} />{label}
+                                    </label>
+                                  ))}
+                                </div>
+                                {(q.practicalMode || 'file') === 'file' ? (
+                                  <label className="flex flex-wrap items-center gap-2 text-sm text-slate-700">Loại tệp học sinh nộp:
+                                    <select value={q.acceptedFiles || 'any'} onChange={event => handleUpdateQuestion(q.id, 'acceptedFiles', event.target.value)} className="rounded-lg border border-slate-300 bg-white px-2 py-1">
+                                      {PRACTICAL_FILE_PRESETS.map(preset => <option key={preset.id} value={preset.id}>{preset.label}</option>)}
+                                    </select>
+                                    <span className="text-xs text-slate-500">Tối đa 500 KB/tệp; ảnh được tự thu nhỏ.</span>
+                                  </label>
+                                ) : (
+                                  <p className="text-xs text-slate-600">Học sinh làm bài trên máy, thầy cô quan sát trong giờ. Khi học sinh bấm Nộp bài, mở Kết quả → Chấm tự luận & thực hành (dùng được trên điện thoại) và tích tiêu chí.</p>
+                                )}
+                              </div>
+                            )}
+{(!prompt?.parts.length || (q.rubric || []).some(item => partIndex(item.text) < 0 || partIndex(item.text) >= prompt.parts.length)) && (
+                            <div className="flex flex-col gap-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-sm font-semibold text-slate-700">{prompt?.parts.length ? 'Tiêu chí chung chưa phân ý' : q.type === 'essay' ? 'Các ý chấm' : 'Tiêu chí chấm'} (tích khi chấm, điểm tự cộng)</span>
+                                <button type="button" onClick={() => handleUpdateRubric(q.id, rubric => [...rubric, newRubricItem('', 0.5)])} className="flex items-center gap-1 text-sm font-medium text-blue-600 hover:text-blue-800"><Plus className="h-4 w-4" />Thêm {q.type === 'essay' ? 'ý' : 'tiêu chí'}</button>
+                              </div>
+                              {q.type === 'practical' && !prompt?.parts.length && (q.practicalMode || 'file') === 'file' && autoCheckOptionsFor(q.acceptedFiles).length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-sky-50 p-2">
+                                  <span className="text-xs font-semibold text-sky-900">Thêm nhanh tiêu chí máy tự kiểm tra:</span>
+                                  {autoCheckOptionsFor(q.acceptedFiles).map(option => (
+                                    <button key={option.kind} type="button" onClick={() => handleUpdateRubric(q.id, rubric => [...rubric, { ...newRubricItem(option.criterion, 0.5), auto: { kind: option.kind, ...(option.defaultValue ? { value: option.defaultValue } : {}) } }])} className="rounded-full border border-sky-200 bg-white px-2.5 py-1 text-xs font-medium text-sky-800 hover:bg-sky-100">+ {option.criterion}</button>
+                                  ))}
+                                </div>
+                              )}
+                              {(q.rubric || []).filter(item => !prompt?.parts.length || partIndex(item.text) < 0 || partIndex(item.text) >= prompt.parts.length).map((item, itemIndex) => (
+                                <div key={item.id} className="flex flex-col gap-1">
+                                <div className="flex items-center gap-2">
+                                  <span className="w-6 shrink-0 text-center text-sm font-bold text-slate-400">{itemIndex + 1}</span>
+                                  <input value={prompt && prompt.parts.length > 0 && partIndex(item.text) < prompt.parts.length ? item.text.replace(partPrefix, '') : item.text} onChange={event => {
+                                    const value = event.target.value;
+                                    handleUpdateRubric(q.id, rubric => rubric.map(entry => entry.id === item.id ? { ...entry, text: prompt && partIndex(entry.text) >= 0 && partIndex(entry.text) < prompt.parts.length ? partCriterion(value, partIndex(entry.text)) : value } : entry));
+                                  }} placeholder={q.type === 'essay' ? 'Nội dung ý học sinh cần nêu' : 'Điều quan sát được trong bài làm'} className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm" aria-label={`Nội dung ${q.type === 'essay' ? 'ý' : 'tiêu chí'} ${itemIndex + 1}`} />
+                                  <input type="number" min={0.25} max={10} step={0.25} value={item.points} onChange={event => handleUpdateRubric(q.id, rubric => rubric.map(entry => entry.id === item.id ? { ...entry, points: Math.max(0.25, Math.min(10, Number(event.target.value) || 0.25)) } : entry))} className="w-20 rounded-lg border border-slate-300 px-2 py-1.5 text-right text-sm" aria-label={`Điểm ${q.type === 'essay' ? 'ý' : 'tiêu chí'} ${itemIndex + 1}`} />
+                                  <span className="text-xs text-slate-500">đ</span>
+                                  <button type="button" onClick={() => handleUpdateRubric(q.id, rubric => rubric.filter(entry => entry.id !== item.id))} className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-500" title="Xóa dòng này"><Trash2 className="h-4 w-4" /></button>
+                                </div>
+                                {prompt && prompt.parts.length > 0 && (
+                                    <label className="ml-8 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                                      Thuộc ý:
+                                      <select aria-label={'Ý của tiêu chí ' + (itemIndex + 1)} value={partIndex(item.text) < prompt.parts.length ? partIndex(item.text) : -1} onChange={event => {
+                                        const index = Number(event.target.value);
+                                        handleUpdateRubric(q.id, rubric => rubric.map(entry => entry.id === item.id ? { ...entry, text: partCriterion(entry.text, index) } : entry));
+                                      }} className="rounded-md border border-slate-300 bg-white px-2 py-1">
+                                        <option value={-1}>Tiêu chí chung</option>
+                                        {prompt.parts.map((part, index) => <option key={part.id} value={index}>Ý {partLabel(index)}</option>)}
+                                      </select>
+                                    </label>
+                                  )}
+                                  {q.type === 'practical' && !prompt?.parts.length && (q.practicalMode || 'file') === 'file' && autoCheckOptionsFor(q.acceptedFiles).length > 0 && (
                                   <div className="ml-8 flex flex-wrap items-center gap-2 text-xs text-slate-600">
                                     <span>Máy kiểm tra:</span>
                                     <select value={item.auto?.kind || ''} onChange={event => {
@@ -3671,6 +3774,7 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
                               ))}
                               {!(q.rubric || []).length && <p className="text-xs text-amber-700">Chưa có {q.type === 'essay' ? 'ý chấm' : 'tiêu chí'} nào: câu này được tính {formatPoints(questionMaxPoints(q))} điểm và thầy cô nhập điểm trực tiếp khi chấm.</p>}
                             </div>
+                            )}
                           </div>
                         ) : q.type === 'short_answer' ? (
                           <div className="flex items-start gap-2">

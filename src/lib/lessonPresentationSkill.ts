@@ -173,11 +173,11 @@ export async function exportLessonDeck(deck:LessonDeck){
     const x=.72+i*(cw+gap);
     sl.addShape(pptx.ShapeType.roundRect,{x,y:2.4,w:cw,h:3.5,line:{color:'C7D2FE'},fill:{color:i%2?'F1F5F9':'EEF2FF'}});
     sl.addText(s.layout==='process'?String(i+1).padStart(2,'0'):s.layout==='comparison'?'ĐỐI CHIẾU':'GHI NHỚ',{x:x+.18,y:2.67,w:cw-.36,h:.35,fontSize:14,bold:true,color:accent,margin:0});
-    sl.addText(p,{x:x+.18,y:3.15,w:cw-.36,h:2.4,fontFace:'Arial',fontSize:22,color:'172554',fit:'shrink',margin:0,valign:'mid'});
+    sl.addText(p,{x:x+.18,y:3.15,w:cw-.36,h:2.4,fontFace:'Arial',fontSize:22,color:'172554',fit:'shrink',margin:0,valign:'middle'});
    });
   }else{
    if(s.layout==='task')sl.addShape(pptx.ShapeType.roundRect,{x:.62,y:2.12,w:textW+.4,h:4.1,line:{color:'A7F3D0'},fill:{color:'ECFDF5'}});
-   s.points.forEach((p,i)=>sl.addText(p,{x:.77,y:2.25+i*h,w:textW,h:h-.06,fontFace:'Arial',fontSize:side?24:28,color:dark?'FFFFFF':'334155',bullet:{indent:18},fit:'shrink',margin:.06,valign:'mid'}));
+   s.points.forEach((p,i)=>sl.addText(p,{x:.77,y:2.25+i*h,w:textW,h:h-.06,fontFace:'Arial',fontSize:side?24:28,color:dark?'FFFFFF':'334155',bullet:{indent:18},fit:'shrink',margin:.06,valign:'middle'}));
   }
   if(a){
    if(a.kind==='image'&&a.data){
@@ -190,7 +190,7 @@ export async function exportLessonDeck(deck:LessonDeck){
    sl.addText(a.title+' · '+a.author+' · '+a.license,{x:8,y:6.08,w:4.95,h:.58,fontFace:'Arial',fontSize:10,color:dark?'E2E8F0':'64748B',fit:'shrink',margin:0});
   }
   sl.addText('AITHEROVA Edu AI   |   '+(index+1)+' / '+deck.slides.length,{x:.65,y:H-.36,w:12,h:.19,fontFace:'Arial',fontSize:10,color:dark?'CBD5E1':'64748B',margin:0});
-  sl.addNotes([(s.period?'Tiết '+s.period+' – '+s.minutes+' phút\n':'')+s.notes+'\nCăn cứ KHBD: '+s.evidence+(a?'\nHọc liệu: '+(a.generated?'Minh họa do AI thiết kế từ KHBD':a.page)+' · '+a.license+' '+a.licenseUrl+' · '+a.author:'')+(s.mediaWarning?'\n'+s.mediaWarning:'')]);
+  sl.addNotes((s.period?'Tiết '+s.period+' – '+s.minutes+' phút\n':'')+s.notes+'\nCăn cứ KHBD: '+s.evidence+(a?'\nHọc liệu: '+(a.generated?'Minh họa do AI thiết kế từ KHBD':a.page)+' · '+a.license+' '+a.licenseUrl+' · '+a.author:'')+(s.mediaWarning?'\n'+s.mediaWarning:''));
  });
  if(deck.sources.length){
   for(let i=0;i<deck.sources.length;i+=5){
