@@ -4,6 +4,7 @@ import { doc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import {
   describeManualAnswer,
+  practicalPartFiles, practicalPartLabel, practicalCriterionIndex,
   formatFileSize,
   formatPoints,
   gradeFromChecks,
@@ -82,6 +83,19 @@ export function ExamGradeCard({ question, result, label, sublabel, keywords, onS
   const answer = result.answers?.[question.id];
   const file = question.type === 'practical' && isSubmittedPracticalFile(answer) ? answer : null;
   const hasAutoChecks = rubric.some(item => item.auto?.kind);
+  const parts = question.type === 'practical' && !file ? question.practicalParts || [] : [];
+  const partFiles = practicalPartFiles(answer);
+  const [partFacts, setPartFacts] = useState<Record<string, PracticalFileFacts>>({});
+  useEffect(() => {
+    let cancelled = false;
+    setPartFacts({});
+    if (hasAutoChecks && question.practicalParts?.length && !isSubmittedPracticalFile(answer)) {
+      void Promise.all(Object.entries(practicalPartFiles(answer)).map(async ([id, submitted]) => [id, await analyzePracticalFile(submitted)] as const))
+        .then(entries => { if (!cancelled) setPartFacts(Object.fromEntries(entries)); })
+        .catch(() => {});
+    }
+    return () => { cancelled = true; };
+  }, [answer, hasAutoChecks, question.practicalParts]);
   const [facts, setFacts] = useState<PracticalFileFacts | null>(null);
   const statusCallback = useRef(onStatusChange);
   useEffect(() => { statusCallback.current = onStatusChange; });
@@ -105,6 +119,12 @@ export function ExamGradeCard({ question, result, label, sublabel, keywords, onS
 
   const machine = new Map<string, AutoCheckResult>();
   if (file && facts) for (const item of rubric) if (item.auto?.kind) machine.set(item.id, evaluateAutoCheck(item.auto as AutoCheck, facts, file.name));
+  if (parts.length) for (const item of rubric) {
+    const part = parts[practicalCriterionIndex(item.text)];
+    if (part?.mode === 'file' && item.auto?.kind && partFacts[part.id] && partFiles[part.id]) {
+      machine.set(item.id, evaluateAutoCheck(item.auto as AutoCheck, partFacts[part.id], partFiles[part.id].name));
+    }
+  }
   const machinePassed = rubric.filter(item => machine.get(item.id)?.status === 'pass').length;
 
   const points = rubric.length ? gradeFromChecks(question, checks).points : Math.min(max, Math.max(0, Number(directPoints) || 0));
@@ -151,7 +171,7 @@ export function ExamGradeCard({ question, result, label, sublabel, keywords, onS
           typeof answer === 'string' && answer.trim()
             ? <p className="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 leading-7 text-slate-800"><Highlighted text={answer} keywords={keywords} /></p>
             : <p className="rounded-xl bg-slate-50 p-3 italic text-slate-500">Học sinh không trả lời.</p>
-        ) : question.practicalMode === 'observe' ? (
+        ) : parts.length ? null : question.practicalMode === 'observe' ? (
           <p className="flex items-center gap-2 rounded-xl bg-blue-50 p-3 text-sm text-blue-900"><Hand className="h-4 w-4" />Chấm theo quan sát bài làm trên máy của học sinh.</p>
         ) : isSubmittedPracticalFile(answer) ? (
           <div className="flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 p-3">
@@ -162,11 +182,11 @@ export function ExamGradeCard({ question, result, label, sublabel, keywords, onS
         ) : <p className="rounded-xl bg-slate-50 p-3 italic text-slate-500">{describeManualAnswer(question, answer)}.</p>}
       </div>
 
-      {file && hasAutoChecks && (
+      {(file || parts.length > 0) && hasAutoChecks && (
         <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900">
           <Bot className="h-4 w-4 shrink-0" />
-          {facts ? <span className="flex-1">Máy đã đọc tệp: <b>{machinePassed}/{machine.size}</b> tiêu chí kiểm tra được là đạt. Thầy cô xem lại rồi quyết định.</span> : <span className="flex flex-1 items-center gap-1.5"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />Máy đang đọc tệp…</span>}
-          {facts && machine.size > 0 && (
+          {(facts || Object.keys(partFacts).length > 0) ? <span className="flex-1">Máy đã đọc tệp: <b>{machinePassed}/{machine.size}</b> tiêu chí kiểm tra được là đạt. Thầy cô xem lại rồi quyết định.</span> : <span className="flex flex-1 items-center gap-1.5"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />Máy đang đọc tệp…</span>}
+          {(facts || Object.keys(partFacts).length > 0) && machine.size > 0 && (
             <button type="button" onClick={() => {
               const next = rubric.filter(item => machine.has(item.id) ? machine.get(item.id)!.status === 'pass' : checks.includes(item.id)).map(item => item.id);
               setChecks(next); schedule(next, comment, directPoints);
@@ -176,7 +196,8 @@ export function ExamGradeCard({ question, result, label, sublabel, keywords, onS
       )}
       {rubric.length ? (
         <div className="flex flex-col gap-2">
-          {rubric.map(item => {
+          {(() => {
+            const renderItems = (items: typeof rubric) => <>{/* Each criterion retains its existing id and grade. */}          {items.map(item => {
             const on = checks.includes(item.id);
             const verdict = machine.get(item.id);
             return (
@@ -190,7 +211,25 @@ export function ExamGradeCard({ question, result, label, sublabel, keywords, onS
                 <span className="shrink-0 text-sm font-bold text-slate-600">{formatPoints(item.points)}đ</span>
               </button>
             );
-          })}
+          })}</>;
+            if (!parts.length) return renderItems(rubric);
+            return <>
+              {parts.map((part, index) => {
+                const submitted = partFiles[part.id];
+                const items = rubric.filter(item => practicalCriterionIndex(item.text) === index);
+                return <section key={part.id} className="space-y-2 rounded-xl border border-slate-200 p-3">
+                  <div className="flex justify-between font-semibold"><span>Ý {practicalPartLabel(index)}</span><span>{formatPoints(items.filter(item => checks.includes(item.id)).reduce((sum, item) => sum + item.points, 0))}/{formatPoints(items.reduce((sum, item) => sum + item.points, 0))}đ</span></div>
+                  {part.mode === 'observe' ? <p className="text-sm text-blue-800">Chấm trực tiếp tại lớp</p> : submitted ? <div className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-2">
+                    {submitted.type.startsWith('image/') && <img className="max-h-48 object-contain" src={submitted.dataUrl} alt="Bài làm" />}
+                    <span className="min-w-0 flex-1 break-all text-sm">{submitted.name} · {formatFileSize(submitted.size)}</span>
+                    <a href={submitted.dataUrl} download={submitted.name} className="flex items-center gap-1 text-sm font-semibold text-blue-700"><Download className="h-4 w-4"/>Tải tệp</a>
+                  </div> : <p className="text-sm text-slate-500">Chưa nộp tệp</p>}
+                  {renderItems(items)}
+                </section>;
+              })}
+              {rubric.some(item => practicalCriterionIndex(item.text) < 0 || practicalCriterionIndex(item.text) >= parts.length) && <section className="space-y-2"><b>Tiêu chí chung</b>{renderItems(rubric.filter(item => practicalCriterionIndex(item.text) < 0 || practicalCriterionIndex(item.text) >= parts.length))}</section>}
+            </>;
+          })()}
         </div>
       ) : (
         <label className="flex items-center gap-2 text-sm font-medium text-slate-700">Điểm câu này
