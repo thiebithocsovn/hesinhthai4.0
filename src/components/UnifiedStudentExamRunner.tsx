@@ -36,6 +36,7 @@ import QuestionEngineStudentQuestion, { questionTypeLabel } from './QuestionEngi
 import ExamManualStudentQuestion from './ExamManualStudentQuestion';
 import {
   answersPayloadBytes,
+  readPracticalPrompt,
   examHasManualQuestions,
   examUsesWeightedScoring,
   formatFileSize,
@@ -71,6 +72,7 @@ interface UnifiedExamQuestion {
   rubric?: GradableQuestion['rubric'];
   practicalMode?: GradableQuestion['practicalMode'];
   acceptedFiles?: string;
+  practicalParts?: GradableQuestion['practicalParts'];
 }
 
 interface UnifiedExam {
@@ -937,7 +939,7 @@ export default function UnifiedStudentExamRunner({ onBack }: UnifiedStudentExamR
                 <section key={question.id} id={'candidate-question-' + index} tabIndex={-1} hidden={oneAtATime && index !== safeIndex} className="scroll-mt-40 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
                   <div className="mb-4 flex flex-wrap items-center gap-2"><span className="rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-bold text-white">Câu {index + 1}</span>{engine && <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">{questionTypeLabel(engine)}</span>}{question.type === 'essay' && <span className="rounded-full bg-violet-50 px-2.5 py-1 text-xs font-semibold text-violet-700">Tự luận</span>}{question.type === 'practical' && <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">Thực hành</span>}{examUsesWeightedScoring(activeExam) && <span className="ml-auto text-xs font-semibold text-slate-500">{formatPoints(questionMaxPoints(question))} điểm</span>}</div>
                   <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><span className="text-xs font-medium text-slate-500">{questionGroup(question)}</span><button type="button" aria-pressed={flagged.has(question.id)} onClick={() => setFlagged(previous => { const next = new Set(previous); if (next.has(question.id)) next.delete(question.id); else next.add(question.id); return next; })} className={'rounded-lg border px-3 py-2 text-xs font-semibold ' + (flagged.has(question.id) ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-slate-200 text-slate-600')}>{flagged.has(question.id) ? '★ Đã đánh dấu' : '☆ Đánh dấu xem lại'}</button></div>
-                  <div className="mb-5 break-words text-base font-medium leading-7 text-slate-800 [&_img]:max-w-full" dangerouslySetInnerHTML={{ __html: question.text }} />
+                  <div className="mb-5 break-words text-base font-medium leading-7 text-slate-800 [&_img]:max-w-full" dangerouslySetInnerHTML={{ __html: question.type === 'practical' && question.practicalParts?.length ? readPracticalPrompt(question.text).main : question.text }} />
                   {isManualQuestion(question) ? (
                     <ExamManualStudentQuestion question={question} answer={answers[question.id]} onChange={value => setAnswers(previous => { const next = { ...previous }; if (value === undefined || value === '') delete next[question.id]; else next[question.id] = value; return next; })} />
                   ) : engine ? (
