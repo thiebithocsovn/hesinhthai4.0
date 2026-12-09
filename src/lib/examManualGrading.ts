@@ -8,10 +8,29 @@
 import type { QuestionDefinition } from './questionEngine';
 
 export type ManualQuestionType = 'essay' | 'practical';
-export type PracticalMode = 'file' | 'observe';
+export type PracticalMode = 'file' | 'link' | 'observe';
 export interface PracticalPartConfig { id: string; mode: PracticalMode; acceptedFiles: string }
 export interface PracticalPromptPart { id: string; html: string }
-export interface SubmittedPracticalParts { kind: 'practical-parts'; files: Record<string, SubmittedPracticalFile> }
+export interface SubmittedPracticalLink { kind: 'practical-link'; url: string }
+export type SubmittedPracticalAnswer = SubmittedPracticalFile | SubmittedPracticalLink;
+export interface SubmittedPracticalParts { kind: 'practical-parts'; files: Record<string, SubmittedPracticalAnswer> }
+export function normalizePracticalLink(raw: string): string | undefined {
+  const text = raw.trim();
+  if (!text || text.length > 2000 || /[\x00-\x20\x7f]/.test(text)) return undefined;
+  try {
+    const url = new URL(text);
+    if (url.protocol !== 'https:' || !url.hostname || url.username || url.password || url.href.length > 2000) return undefined;
+    return url.href;
+  } catch { return undefined; }
+}
+export function isSubmittedPracticalLink(value: unknown): value is SubmittedPracticalLink {
+  if (!value || typeof value !== 'object') return false;
+  const link = value as Partial<SubmittedPracticalLink>;
+  return link.kind === 'practical-link' && typeof link.url === 'string' && !!normalizePracticalLink(link.url);
+}
+export function isSubmittedPracticalAnswer(value: unknown): value is SubmittedPracticalAnswer {
+  return isSubmittedPracticalFile(value) || isSubmittedPracticalLink(value);
+}
 export function practicalPartLabel(index: number): string { return String.fromCharCode(97 + index) + ')'; }
 export function practicalCriterionIndex(text: string): number {
   const match = /^Ý ([a-z])\) — /.exec(text);
@@ -31,11 +50,14 @@ export function readPracticalPrompt(html: string): { main: string; parts: Practi
   }
   return { main: template.innerHTML, parts };
 }
-export function practicalPartFiles(value: unknown): Record<string, SubmittedPracticalFile> {
+export function practicalPartAnswers(value: unknown): Record<string, SubmittedPracticalAnswer> {
   if (!value || typeof value !== 'object') return {};
   const answer = value as Partial<SubmittedPracticalParts>;
   if (answer.kind !== 'practical-parts' || !answer.files || typeof answer.files !== 'object') return {};
-  return Object.fromEntries(Object.entries(answer.files).filter(([, file]) => isSubmittedPracticalFile(file)));
+  return Object.fromEntries(Object.entries(answer.files).filter(([, file]) => isSubmittedPracticalAnswer(file)));
+}
+export function practicalPartFiles(value: unknown): Record<string, SubmittedPracticalFile> {
+  return Object.fromEntries(Object.entries(practicalPartAnswers(value)).filter((entry): entry is [string, SubmittedPracticalFile] => isSubmittedPracticalFile(entry[1])));
 }
 
 export interface RubricItem {
@@ -249,12 +271,17 @@ export function describeManualAnswer(question: GradableQuestion, answer: unknown
   if (question.type === 'practical') {
     // Old submissions still carry one file, even when a teacher edits the exam later.
     if (isSubmittedPracticalFile(answer)) return `Tệp: ${answer.name}`;
+    if (isSubmittedPracticalLink(answer)) return `Liên kết: ${normalizePracticalLink(answer.url)}`;
     if (question.practicalParts?.length) {
-      const files = practicalPartFiles(answer);
-      return question.practicalParts.map((part, index) => `${practicalPartLabel(index)} ${part.mode === 'observe' ? 'Chấm trực tiếp tại lớp' : files[part.id] ? 'Tệp: ' + files[part.id].name : 'Chưa nộp tệp'}`).join('; ');
+      const files = practicalPartAnswers(answer);
+      return question.practicalParts.map((part, index) => {
+        const value = files[part.id];
+        const description = part.mode === 'observe' ? 'Chấm trực tiếp tại lớp' : isSubmittedPracticalLink(value) ? 'Liên kết: ' + normalizePracticalLink(value.url) : isSubmittedPracticalFile(value) ? 'Tệp: ' + value.name : 'Chưa nộp bài';
+        return practicalPartLabel(index) + ' ' + description;
+      }).join('; ');
     }
     if (question.practicalMode === 'observe') return 'Chấm trực tiếp tại lớp';
-    return 'Chưa nộp tệp';
+    return 'Chưa nộp bài';
   }
   const text = typeof answer === 'string' ? answer.trim() : '';
   return text || 'Không trả lời';

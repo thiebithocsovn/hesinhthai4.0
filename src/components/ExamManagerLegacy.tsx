@@ -3609,7 +3609,7 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
                               <div className="flex flex-col gap-3 rounded-lg border border-emerald-200 bg-emerald-50/60 p-3">
                                 <div className="flex flex-wrap gap-2 text-sm">
                                   <span className="w-full font-semibold text-emerald-900">Cách nhận bài – Ý {partLabel(index)}</span>
-                                  {([['file', 'Học sinh nộp tệp bài làm'], ['observe', 'Giáo viên chấm trực tiếp tại lớp']] as const).map(([mode, label]) => (
+                                  {([['file', 'Nộp tệp hoặc liên kết'], ['link', 'Chỉ nộp liên kết (URL)'], ['observe', 'Giáo viên chấm trực tiếp tại lớp']] as const).map(([mode, label]) => (
                                     <label key={mode} className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 ${ config.mode === mode ? 'border-emerald-500 bg-white font-semibold text-emerald-800' : 'border-emerald-200 text-slate-600'}`}>
                                       <input type="radio" name={`practical-mode-${q.id}-${part.id}`} checked={config.mode === mode} onChange={() => setPartConfig({ mode })} />{label}
                                     </label>
@@ -3620,9 +3620,9 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
                                     <select value={config.acceptedFiles} onChange={event => setPartConfig({ acceptedFiles: event.target.value })} className="rounded-lg border border-slate-300 bg-white px-2 py-1">
                                       {PRACTICAL_FILE_PRESETS.map(preset => <option key={preset.id} value={preset.id}>{preset.label}</option>)}
                                     </select>
-                                    <span className="text-xs text-slate-500">Tối đa 500 KB/tệp; ảnh được tự thu nhỏ.</span>
+                                    <span className="text-xs text-slate-500">Tệp tối đa 500 KB; có thể nộp liên kết thay tệp.</span>
                                   </label>
-                                ) : (
+                                ) : config.mode === 'link' ? <p className="text-xs text-slate-600">Học sinh dán liên kết HTTPS đã cấp quyền xem; giáo viên mở liên kết để chấm.</p> : (
                                   <p className="text-xs text-slate-600">Học sinh làm bài trên máy, thầy cô quan sát trong giờ. Khi học sinh bấm Nộp bài, mở Kết quả → Chấm tự luận & thực hành (dùng được trên điện thoại) và tích tiêu chí.</p>
                                 )}
                               </div>
@@ -3710,7 +3710,7 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
                               <div className="flex flex-col gap-3 rounded-lg border border-emerald-200 bg-emerald-50/60 p-3">
                                 <div className="flex flex-wrap gap-2 text-sm">
                                   <span className="font-medium text-slate-700">Cách nhận bài:</span>
-                                  {([['file', 'Học sinh nộp tệp bài làm'], ['observe', 'Giáo viên chấm trực tiếp tại lớp']] as const).map(([mode, label]) => (
+                                  {([['file', 'Nộp tệp hoặc liên kết'], ['link', 'Chỉ nộp liên kết (URL)'], ['observe', 'Giáo viên chấm trực tiếp tại lớp']] as const).map(([mode, label]) => (
                                     <label key={mode} className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 ${ (q.practicalMode || 'file') === mode ? 'border-emerald-500 bg-white font-semibold text-emerald-800' : 'border-emerald-200 text-slate-600'}`}>
                                       <input type="radio" name={`practical-mode-${q.id}`} checked={(q.practicalMode || 'file') === mode} onChange={() => handleUpdateQuestion(q.id, 'practicalMode', mode)} />{label}
                                     </label>
@@ -3721,9 +3721,9 @@ export default function ExamManager({ onBack, initialMode = 'landing', currentUs
                                     <select value={q.acceptedFiles || 'any'} onChange={event => handleUpdateQuestion(q.id, 'acceptedFiles', event.target.value)} className="rounded-lg border border-slate-300 bg-white px-2 py-1">
                                       {PRACTICAL_FILE_PRESETS.map(preset => <option key={preset.id} value={preset.id}>{preset.label}</option>)}
                                     </select>
-                                    <span className="text-xs text-slate-500">Tối đa 500 KB/tệp; ảnh được tự thu nhỏ.</span>
+                                    <span className="text-xs text-slate-500">Tệp tối đa 500 KB; có thể nộp liên kết thay tệp.</span>
                                   </label>
-                                ) : (
+                                ) : q.practicalMode === 'link' ? <p className="text-xs text-slate-600">Học sinh dán liên kết HTTPS đã cấp quyền xem; giáo viên mở liên kết để chấm.</p> : (
                                   <p className="text-xs text-slate-600">Học sinh làm bài trên máy, thầy cô quan sát trong giờ. Khi học sinh bấm Nộp bài, mở Kết quả → Chấm tự luận & thực hành (dùng được trên điện thoại) và tích tiêu chí.</p>
                                 )}
                               </div>

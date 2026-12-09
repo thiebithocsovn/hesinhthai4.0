@@ -37,7 +37,7 @@ export interface ReceiptQuestion {
   engineQuestion?: QuestionDefinition;
   points?: number;
   rubric?: RubricItem[];
-  practicalMode?: 'file' | 'observe';
+  practicalMode?: import('./examManualGrading').PracticalMode;
   practicalParts?: import('./examManualGrading').PracticalPartConfig[];
   sampleAnswer?: string;
 }
