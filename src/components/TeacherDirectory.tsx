@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Users, UserCheck, UserPlus, School, Lock, Unlock, Search, X, Plus, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, MoreHorizontal, Edit2, Key, Trash2, ShieldCheck, Filter, ArrowUpDown, MapPin } from 'lucide-react';
 import type { Teacher } from '../types';
+import { ALL_PERMISSION_APP_IDS, normalizeAllowedApps } from '../lib/appPermissions';
 import { directoryInitials, directoryOptions, directoryStats, filterDirectory, foldDirectoryText, paginateDirectory, regionalGroups, UNKNOWN_PROVINCE, provinceKey, provinceLabel, type DirectoryStatus, type DirectorySort } from '../lib/teacherDirectory';
 interface Props {
   teachers: Teacher[];
@@ -20,7 +21,8 @@ function Avatar({ teacher }: { teacher: Teacher }) {
 }
 function Status({teacher}: {teacher:Teacher}) {
   const active=teacher.status==='active';
-  return <span className={'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium '+(active?'bg-emerald-50 text-emerald-800':'bg-amber-50 text-amber-800')}><span className={'h-1.5 w-1.5 rounded-full '+(active?'bg-emerald-500':'bg-amber-500')}/>{active?'Hoạt động':'Chưa kích hoạt'}</span>;
+  const allowed=normalizeAllowedApps(teacher.allowedApps);
+  return <><span className={'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium '+(active?'bg-emerald-50 text-emerald-800':'bg-amber-50 text-amber-800')}><span className={'h-1.5 w-1.5 rounded-full '+(active?'bg-emerald-500':'bg-amber-500')}/>{active?'Hoạt động':'Chưa kích hoạt'}</span>{allowed!==undefined&&<span title="Số ứng dụng được phép sử dụng" className="ml-1 inline-flex whitespace-nowrap rounded-full bg-indigo-50 px-2 py-1 text-[11px] font-medium text-indigo-700">{allowed.length}/{ALL_PERMISSION_APP_IDS.length} ứng dụng</span>}</>;
 }
 export default function TeacherDirectory({teachers,onAdd,onEdit,onPassword,onToggle,onDelete}:Props) {
   const [query,setQuery]=useState('');

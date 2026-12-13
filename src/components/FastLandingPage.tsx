@@ -60,6 +60,8 @@ interface FastLandingPageProps {
   onStudentLogin: () => void;
   onOpenProduct: (applicationId: EcosystemApplicationId) => void;
   account: { name: string; school?: string; email?: string; isAdmin?: boolean };
+  /** Tài khoản có được dùng ứng dụng này không (phân quyền do quản trị viên cấp). Mặc định: được dùng tất cả. */
+  canUse?: (id: LauncherId) => boolean;
   onSignOut?: () => void;
   workspaceKey?: string;
 }
@@ -190,6 +192,9 @@ export default function FastLandingPage(props: FastLandingPageProps) {
   const subtle = light ? 'text-slate-600' : 'text-slate-300';
   const tile = light ? 'bg-slate-100 hover:bg-slate-200 border-slate-200' : 'bg-white/5 hover:bg-white/15 border-white/10';
   const searchTerm = normalize(query.trim());
+  const permitted = (id: LauncherId) => !props.canUse || props.canUse(id);
+  const permittedPins = pins.filter(permitted);
+  const permittedRecent = recent.filter(permitted);
   const catalog = [...ECOSYSTEM_APPLICATIONS, ...TEACHING_APPS].map(application => ({ ...application, Icon: PRODUCT_ICONS[application.id] }));
   const fluentTheme = light ? 'edu-fluent-light' : 'edu-fluent-dark';
   const matches = (name: string) => normalize(name).includes(searchTerm);
@@ -198,7 +203,7 @@ export default function FastLandingPage(props: FastLandingPageProps) {
   const closeStart = () => { setStart(false); startButtonRef.current?.focus({ preventScroll:true }); };
   const labelFor = (id: LauncherId) => id === 'smart-timetable' ? 'Thời khóa biểu' : catalog.find(app => app.id === id)?.name || id;
   const iconFor = (id: LauncherId) => id === 'smart-timetable' ? CalendarRange : PRODUCT_ICONS[id];
-  const visibleIds = (allApps || searchTerm || pinMode ? DEFAULT_PINS : pins).filter(id => {
+  const visibleIds = (allApps || searchTerm || pinMode ? DEFAULT_PINS : pins).filter(permitted).filter(id => {
     const app = catalog.find(item => item.id === id);
     const dep = id === 'smart-timetable' ? 'firebase' : app?.dependency || '';
     return (category === 'all' || dep === category || (category === 'ai' && (dep.includes('ai') || id === 'chatbot'))) && matches(labelFor(id) + ' ' + (app?.description || '') + (id === 'smart-timetable' ? ' xep lich giao vien tkb' : ''));
@@ -213,6 +218,7 @@ export default function FastLandingPage(props: FastLandingPageProps) {
     setPins(next); saveLauncherList(personalKey + ':pins', next);
   };
   const launch = (id: LauncherId) => {
+    if (!permitted(id)) { window.alert('Tài khoản của bạn chưa được cấp quyền sử dụng ứng dụng này. Vui lòng liên hệ quản trị viên.'); return; }
     const windowed = Boolean(props.account && isWindowApp(id));
     if (!windowed && workspace.windows.length && !window.confirm('Chuyển sang ứng dụng toàn màn hình sẽ đóng các cửa sổ hiện tại. Hãy lưu hoặc tải xuống công việc trước khi tiếp tục.')) return;
     const next = [id, ...recent.filter(item => item !== id)].slice(0, 6);
@@ -294,7 +300,7 @@ export default function FastLandingPage(props: FastLandingPageProps) {
       </header>
       <main aria-label="Màn hình nền Edu AI" className="edu-desktop-surface relative flex flex-1 items-start px-3 pb-24 pt-4 sm:px-5">
         <h1 className="sr-only">Màn hình nền Edu AI</h1>
-        <DesktopShortcuts pins={pins} positions={desktopPositions} onPositions={updateDesktopPositions} launch={launch} labelFor={labelFor} renderIcon={id=>renderAppIcon(id,25)}/>
+        <DesktopShortcuts pins={permittedPins} positions={desktopPositions} onPositions={updateDesktopPositions} launch={launch} labelFor={labelFor} renderIcon={id=>renderAppIcon(id,25)}/>
       </main>
       {props.account && <EduWindowLayer controls={workspace}/>}
       <EduAgentDock desktop context={workspace.windows.filter(w => !w.minimized).map(w=>w.id).filter((id): id is Exclude<typeof id, TeachingAppId>=>!isTeachingApp(id)).at(-1) || 'desktop'} uid={props.account ? props.workspaceKey : undefined} onLaunch={props.account ? launch : undefined}/>
@@ -334,7 +340,7 @@ export default function FastLandingPage(props: FastLandingPageProps) {
           </section>
           {!pinMode && !searchTerm && !allApps && <div className="mt-4 grid gap-3 sm:grid-cols-[1.25fr_1fr]">
             <section><h3 className="mb-2 flex items-center gap-2 text-sm font-bold"><Clock3 className="h-4 w-4"/>Mở gần đây</h3>
-              {recent.length ? <div className="space-y-1">{recent.slice(0,3).map(id=>{const Icon=iconFor(id);return <button key={id} type="button" data-edu-launch={id} onClick={()=>launch(id)} className="edu-fluent-button flex w-full items-center gap-2 p-2 text-left"><span className="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-lg text-white" style={{background:id==='learning-wall'?'#f8f9fd':APP_GRADIENTS[id]}}>{id==='learning-wall'?<img src={wallIconUrl} alt="" draggable={false} className="h-full w-full object-contain"/>:<Icon className="h-4 w-4"/>}</span><span className="min-w-0 flex-1"><span className="block truncate text-xs font-semibold">{labelFor(id)}</span><span className="edu-fluent-muted block text-[10px]">Ứng dụng gần đây</span></span><ArrowRight className="h-3.5 w-3.5 shrink-0"/></button>})}</div>:<p className="edu-fluent-muted p-2 text-xs leading-5">Ứng dụng bạn mở sẽ xuất hiện tại đây.</p>}
+              {permittedRecent.length ? <div className="space-y-1">{permittedRecent.slice(0,3).map(id=>{const Icon=iconFor(id);return <button key={id} type="button" data-edu-launch={id} onClick={()=>launch(id)} className="edu-fluent-button flex w-full items-center gap-2 p-2 text-left"><span className="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-lg text-white" style={{background:id==='learning-wall'?'#f8f9fd':APP_GRADIENTS[id]}}>{id==='learning-wall'?<img src={wallIconUrl} alt="" draggable={false} className="h-full w-full object-contain"/>:<Icon className="h-4 w-4"/>}</span><span className="min-w-0 flex-1"><span className="block truncate text-xs font-semibold">{labelFor(id)}</span><span className="edu-fluent-muted block text-[10px]">Ứng dụng gần đây</span></span><ArrowRight className="h-3.5 w-3.5 shrink-0"/></button>})}</div>:<p className="edu-fluent-muted p-2 text-xs leading-5">Ứng dụng bạn mở sẽ xuất hiện tại đây.</p>}
             </section>
             <section className="edu-start-agent flex flex-col justify-between gap-2">
               <div className="flex items-center gap-2"><div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-violet-500 to-sky-500 text-white shadow-md"><Brain className="h-6 w-6"/></div><div><h3 className="text-sm font-bold">Edu AI Agent</h3><p className="edu-fluent-muted text-[11px]">6 vai trò hỗ trợ chuyên môn</p></div></div>

@@ -16,6 +16,8 @@ import { LIBRARY_CATEGORIES, LIBRARY_COUNTS, setLibraryFilter, useLibraryFilter,
 import { describeTeacherAccountError, MINIMUM_TEACHER_PASSWORD_LENGTH, provisionTeacherAccount, validateTeacherCredentials } from '../lib/teacherAccounts';
 import { changeTeacherPassword } from '../lib/teacherPassword';
 import TeacherPasswordDialog from './TeacherPasswordDialog';
+import AppPermissionEditor from './AppPermissionEditor';
+import { canUseApp } from '../lib/appPermissions';
 import { assignPlickerCardIds, filterPlickerStudentsByClasses, removePlickerStudent, renamePlickerStudent } from '../lib/plickerStudents';
 import { isPlickerSystemCategory, mergePlickerCloudRosters, type PlickerLiveQuestionSet } from '../lib/plickerLive';
 import type { PlickerClassroomReport } from '../lib/plickerReports';
@@ -608,6 +610,10 @@ export default function AdminDashboard({ onLogout, onHome, onAgentLaunch, initia
         if (teacherData.avatar === undefined) {
           delete teacherData.avatar;
         }
+        // Không có allowedApps = được dùng tất cả ứng dụng (setDoc ghi đè nên trường cũ sẽ được xóa).
+        if (teacherData.allowedApps === undefined) {
+          delete teacherData.allowedApps;
+        }
         await setDoc(doc(db, 'teachers', teacherData.id), teacherData);
         setIsEditModalOpen(false);
         setEditingTeacher(null);
@@ -742,60 +748,60 @@ export default function AdminDashboard({ onLogout, onHome, onAgentLaunch, initia
                 </label>
               </div>
               <div className="lib-grid grid">
-                <LibraryCard id="gesture-class" icon={<MonitorPlay />} onOpen={() => setActiveLibraryView('gesture-class')}>
+                <LibraryCard id="gesture-class" allowed={canUseApp(currentUser, 'gesture-class')} icon={<MonitorPlay />} onOpen={() => setActiveLibraryView('gesture-class')}>
                   <h3>GestureClass</h3>
                   <p>Quản lý lớp, ngân hàng câu hỏi, trắc nghiệm cử chỉ, lật thẻ và gọi tên học sinh.</p>
                 </LibraryCard>
-                <LibraryCard id="lucky-draw" icon={<Target />} onOpen={() => setActiveLibraryView('lucky-draw')}>
+                <LibraryCard id="lucky-draw" allowed={canUseApp(currentUser, 'lucky-draw')} icon={<Target />} onOpen={() => setActiveLibraryView('lucky-draw')}>
                   <h3>Vòng quay may mắn</h3>
                   <p>Vòng quay ngẫu nhiên tạo sự hứng thú trong các hoạt động trên lớp.</p>
                 </LibraryCard>
-                <LibraryCard id="lucky-draw-cards" icon={<BookOpen />} onOpen={() => setActiveLibraryView('lucky-draw-cards')}>
+                <LibraryCard id="lucky-draw-cards" allowed={canUseApp(currentUser, 'lucky-draw-cards')} icon={<BookOpen />} onOpen={() => setActiveLibraryView('lucky-draw-cards')}>
                   <h3>Bốc thẻ</h3>
                   <p>Công cụ bốc thẻ ngẫu nhiên với hiệu ứng lật thẻ và điều khiển bằng cử chỉ.</p>
                 </LibraryCard>
-                <LibraryCard id="plicker" icon={<QrCode />} onOpen={() => setActiveLibraryView('plicker')}>
+                <LibraryCard id="plicker" allowed={canUseApp(currentUser, 'plicker')} icon={<QrCode />} onOpen={() => setActiveLibraryView('plicker')}>
                   <h3>Tương tác thẻ Plicker</h3>
                   <p>Công cụ đánh giá trắc nghiệm nhanh sử dụng thẻ mã QR.</p>
                 </LibraryCard>
-                <LibraryCard id="learning-wall" icon={<LayoutDashboard />} onOpen={() => openLearningWallWorkspace(import.meta.env.BASE_URL)}>
+                <LibraryCard id="learning-wall" allowed={canUseApp(currentUser, 'learning-wall')} icon={<LayoutDashboard />} onOpen={() => openLearningWallWorkspace(import.meta.env.BASE_URL)}>
                   <h3>Tường học tập Ai</h3>
                   <p>Mở Tường học tập AI trong cửa sổ hệ điều hành để nộp bài và chấm đa môn.</p>
                 </LibraryCard>
-                <LibraryCard id="head-shake-game" icon={<MonitorPlay />} onOpen={() => setActiveLibraryView('head-shake-game')}>
+                <LibraryCard id="head-shake-game" allowed={canUseApp(currentUser, 'head-shake-game')} icon={<MonitorPlay />} onOpen={() => setActiveLibraryView('head-shake-game')}>
                   <h3>Trò chơi lắc đầu chọn đáp án</h3>
                   <p>Trò chơi tương tác chọn đáp án bằng cách gật đầu hoặc lắc đầu thông qua camera.</p>
                 </LibraryCard>
-                <LibraryCard id="chatbot" icon={<MessageSquare />} onOpen={() => setActiveLibraryView('chatbot')}>
+                <LibraryCard id="chatbot" allowed={canUseApp(currentUser, 'chatbot')} icon={<MessageSquare />} onOpen={() => setActiveLibraryView('chatbot')}>
                   <h3>AI Giáo viên</h3>
                   <p>Chatbot AI hỗ trợ phân tích tâm lý học đường, tư vấn giải pháp cho giáo viên và phụ huynh.</p>
                 </LibraryCard>
-                <LibraryCard id="kpi-manager" icon={<ChartColumnIncreasing />} onOpen={() => setActiveLibraryView('kpi-manager')}>
+                <LibraryCard id="kpi-manager" allowed={canUseApp(currentUser, 'kpi-manager')} icon={<ChartColumnIncreasing />} onOpen={() => setActiveLibraryView('kpi-manager')}>
                   <h3>EduKPI AI</h3>
                   <p>Giáo viên nhập điểm KPI hằng tháng; tổ duyệt, trường phê duyệt và xuất bảng tổng hợp.</p>
                 </LibraryCard>
-                <LibraryCard id="create-exam" icon={<ClipboardCheck />} onOpen={() => setActiveLibraryView('create-exam')}>
+                <LibraryCard id="create-exam" allowed={canUseApp(currentUser, 'create-exam')} icon={<ClipboardCheck />} onOpen={() => setActiveLibraryView('create-exam')}>
                   <h3>Tạo kì thi</h3>
                   <p>Công cụ tạo và quản lý các kì thi, bài kiểm tra trực tuyến.</p>
                 </LibraryCard>
-                <LibraryCard id="secret-box" icon={<Gift />} onOpen={() => setActiveLibraryView('secret-box')}>
+                <LibraryCard id="secret-box" allowed={canUseApp(currentUser, 'secret-box')} icon={<Gift />} onOpen={() => setActiveLibraryView('secret-box')}>
                   <h3>Mở ô bí mật</h3>
                   <p>Trò chơi chọn ô bí mật để nhận phần thưởng hoặc trả lời câu hỏi.</p>
                 </LibraryCard>
-                <LibraryCard id="drag-drop-game" icon={<Hand />} onOpen={() => setActiveLibraryView('drag-drop-game')}>
+                <LibraryCard id="drag-drop-game" allowed={canUseApp(currentUser, 'drag-drop-game')} icon={<Hand />} onOpen={() => setActiveLibraryView('drag-drop-game')}>
                   <h3>Kéo thả đúng chỗ</h3>
                   <p>Trò chơi tương tác kéo thả đáp án vào vị trí chính xác trên hình ảnh hoặc văn bản.</p>
                 </LibraryCard>
-                <LibraryCard id="excel-merger" icon={<FileSpreadsheet />} onOpen={() => setActiveLibraryView('excel-merger')}>
+                <LibraryCard id="excel-merger" allowed={canUseApp(currentUser, 'excel-merger')} icon={<FileSpreadsheet />} onOpen={() => setActiveLibraryView('excel-merger')}>
                   <h3>Gộp file Excel</h3>
                   <p>Công cụ gộp dữ liệu từ nhiều tệp Excel thành một tệp duy nhất nhanh chóng.</p>
                 </LibraryCard>
-                <LibraryCard id="pdf-merger" icon={<FileText />} onOpen={() => setActiveLibraryView('pdf-merger')}>
+                <LibraryCard id="pdf-merger" allowed={canUseApp(currentUser, 'pdf-merger')} icon={<FileText />} onOpen={() => setActiveLibraryView('pdf-merger')}>
                   <h3>Tách, gộp file PDF</h3>
                   <p>Tách từng trang, trích khoảng trang hoặc gộp nhiều tệp PDF an toàn ngay trên thiết bị.</p>
                 </LibraryCard>
               </div>
-              {visibleLibraryCount(libraryFilter) === 0 && (
+              {visibleLibraryCount(libraryFilter, id => canUseApp(currentUser, id)) === 0 && (
                 <div className="lib-empty" role="status">
                   <strong>Không tìm thấy ứng dụng phù hợp</strong>
                   <span>Thử từ khóa khác hoặc xem tất cả ứng dụng.</span>
@@ -804,6 +810,13 @@ export default function AdminDashboard({ onLogout, onHome, onAgentLaunch, initia
               )}
             </div>
           </>
+        ) : !canUseApp(currentUser, activeLibraryView) ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center text-slate-700" role="alert">
+            <ShieldCheck className="h-12 w-12 text-indigo-500" />
+            <h2 className="text-xl font-bold text-slate-900">Chưa được cấp quyền</h2>
+            <p className="max-w-md text-sm">Tài khoản của bạn chưa được quản trị viên cấp quyền sử dụng ứng dụng này.</p>
+            <button type="button" onClick={() => setActiveLibraryView('main')} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500">Về Thư viện</button>
+          </div>
         ) : activeLibraryView === 'gesture-class' ? (
           <GestureClass onBack={() => setActiveLibraryView('main')} />
         ) : activeLibraryView === 'kpi-manager' ? (
@@ -1610,7 +1623,7 @@ export default function AdminDashboard({ onLogout, onHome, onAgentLaunch, initia
       {/* Edit Teacher Modal */}
       {isEditModalOpen && editingTeacher && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[92vh] overflow-y-auto">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <h3 className="text-lg font-bold text-slate-800">Chỉnh sửa thông tin</h3>
               <button 
@@ -1716,6 +1729,10 @@ export default function AdminDashboard({ onLogout, onHome, onAgentLaunch, initia
                   <option value="inactive">Khóa</option>
                 </select>
               </div>
+              <AppPermissionEditor
+                value={editingTeacher.allowedApps}
+                onChange={allowedApps => setEditingTeacher({ ...editingTeacher, allowedApps })}
+              />
               <div className="pt-4 flex items-center justify-end gap-3">
                 <button 
                   type="button"
