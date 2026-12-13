@@ -28,6 +28,7 @@
     "test:edu-agent": "node --import tsx scripts/test-edu-agent.ts",
     "test:edu-workspace": "node --import tsx scripts/test-edu-workspace.ts",
     "test:auth-flow": "node --import tsx scripts/test-auth-flow.ts",
+    "test:app-permissions": "node --import tsx scripts/test-app-permissions.ts",
     "test:teacher-password": "node --import tsx scripts/test-teacher-password.ts && node --import tsx scripts/test-teacher-password-serverless.ts && node scripts/test-teacher-password-native.cjs && python3 scripts/test-teacher-password-deployment.py",
     "test:teacher-password-ui": "node scripts/test-teacher-password-ui.cjs",
     "test:head-shake": "node --import tsx scripts/test-head-shake-questions.ts",

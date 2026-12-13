@@ -29,12 +29,14 @@ type LibraryCardProps = {
   icon: React.ReactNode;
   onOpen: () => void;
   children: React.ReactNode;
+  /** false = tài khoản chưa được cấp quyền, thẻ bị ẩn. */
+  allowed?: boolean;
 } & Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'onClick' | 'children' | 'id'>;
 
-export function LibraryCard({ id, icon, onOpen, children, className = '', style, ...rest }: LibraryCardProps) {
+export function LibraryCard({ id, icon, onOpen, children, allowed = true, className = '', style, ...rest }: LibraryCardProps) {
   const filter = useLibraryFilter();
   const entry = LIBRARY_ENTRIES[id];
-  if (!entry || !libraryEntryVisible(entry, filter)) return null;
+  if (!allowed || !entry || !libraryEntryVisible(entry, filter)) return null;
   return <button
     type="button"
     {...rest}

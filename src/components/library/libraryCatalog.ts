@@ -87,6 +87,6 @@ export function libraryEntryVisible(entry: LibraryEntry, current: LibraryFilterS
   return fold(`${entry.title} ${entry.badge} ${entry.search}`).includes(query);
 }
 
-export function visibleLibraryCount(current: LibraryFilterState): number {
-  return Object.values(LIBRARY_ENTRIES).filter(entry => libraryEntryVisible(entry, current)).length;
+export function visibleLibraryCount(current: LibraryFilterState, allowed: (id: string) => boolean = () => true): number {
+  return Object.values(LIBRARY_ENTRIES).filter(entry => allowed(entry.id) && libraryEntryVisible(entry, current)).length;
 }

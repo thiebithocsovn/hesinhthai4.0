@@ -17,6 +17,7 @@ import { createPlickerLaunchPath, readRequestedApplication, selectApplicationMan
 import { synchronizeTeacherBrowserSession } from './lib/teacherIsolation';
 import { AUTH_PROFILE_TIMEOUT_MS, AUTH_REQUEST_TIMEOUT_MS, describeAuthError, waitForAuthOperation } from './lib/authFlow';
 import { requestGoogleCredential } from './lib/googleAuth';
+import { canUseApp, rememberPendingApp, takePendingApp } from './lib/appPermissions';
 
 const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
 const KpiManager = lazy(() => import('./components/KpiManager'));
@@ -49,6 +50,9 @@ const PRODUCT_ICONS: Record<EcosystemApplicationId, LucideIcon> = {
   'excel-merger': FileSpreadsheet,
   'pdf-merger': FileText,
 };
+
+// Các màn hình ứng dụng toàn trang: bắt buộc đăng nhập (một lần ở trang đầu) và có quyền sử dụng.
+const PROTECTED_APPLICATION_VIEWS = new Set<string>(['kpi-manager', 'chatbot', 'head-shake-game', 'lucky-draw', 'lucky-draw-cards', 'drag-drop-game', 'secret-box', 'gesture-class', 'question-studio', 'excel-merger', 'pdf-merger']);
 
 function isVerifiedAdministrator(user: FirebaseUser): boolean {
   return Boolean(ADMIN_EMAIL) && user.email?.toLowerCase() === ADMIN_EMAIL && (
@@ -156,6 +160,11 @@ export default function App() {
 
     return onSnapshot(doc(db, 'teachers', signedInUid), profile => {
       if (profile.exists() && profile.id === signedInUid && profile.data().status === 'active') {
+        // Quản trị viên đổi quyền ứng dụng -> áp dụng ngay, không cần đăng nhập lại.
+        const nextAllowed = JSON.stringify(profile.data().allowedApps ?? null);
+        setCurrentUser(previous => previous && previous !== 'admin' && previous.id === signedInUid && JSON.stringify(previous.allowedApps ?? null) !== nextAllowed
+          ? { id: profile.id, ...profile.data() } as Teacher
+          : previous);
         return;
       }
 
@@ -176,7 +185,7 @@ export default function App() {
         void signOut(auth).catch(() => undefined);
       }
     });
-  }, [currentUser]);
+  }, [currentUser && currentUser !== 'admin' ? currentUser.id : currentUser]);
 
   useEffect(() => {
     if (currentUser !== 'admin' || !auth.currentUser) return;
@@ -200,8 +209,9 @@ export default function App() {
   }, [currentView]);
 
   useEffect(() => {
-    if (authReady && (currentView === 'admin' || currentView === 'kpi-manager') && !currentUser) {
+    if (authReady && (currentView === 'admin' || PROTECTED_APPLICATION_VIEWS.has(currentView)) && !currentUser) {
       if (currentView === 'kpi-manager') sessionStorage.setItem('edukpi.pending', '1');
+      else if (currentView !== 'admin') rememberPendingApp(sessionStorage, currentView);
       setAuthMode('login');
       setCurrentView('auth');
     }
@@ -265,6 +275,7 @@ export default function App() {
       const pendingKpi = sessionStorage.getItem('edukpi.pending') === '1';
       sessionStorage.removeItem('edukpi.pending');
       setCurrentView(pendingKpi ? 'kpi-manager' : requestedApplication === 'plicker' ? 'admin' : 'landing');
+      if (!pendingKpi && requestedApplication !== 'plicker') openPendingApplication(verifiedUser);
     } catch (error) {
       if (signedInUid && auth.currentUser?.uid === signedInUid) await signOut(auth).catch(() => undefined);
       setAuthMessage(describeAuthError(error));
@@ -294,6 +305,7 @@ export default function App() {
       const pendingKpi = destination === 'admin' && sessionStorage.getItem('edukpi.pending') === '1';
       if (pendingKpi) sessionStorage.removeItem('edukpi.pending');
       setCurrentView(pendingKpi ? 'kpi-manager' : destination === 'admin' && requestedApplication !== 'plicker' ? 'landing' : destination);
+      if (!pendingKpi && requestedApplication !== 'plicker') openPendingApplication(verifiedUser);
     } catch (error) {
       if (signedInUid && auth.currentUser?.uid === signedInUid) await signOut(auth).catch(() => undefined);
       setAuthMessage(describeAuthError(error));
@@ -353,33 +365,46 @@ export default function App() {
     }
   };
 
-  const launchApplication = (applicationId: EcosystemApplicationId) => {
+  const launchApplication = (applicationId: EcosystemApplicationId, user: Teacher | 'admin' | null = currentUser) => {
+    if (!user || !auth.currentUser) {
+      // Chỉ cần đăng nhập một lần ở trang đầu; sau đó mở thẳng ứng dụng đã chọn.
+      if (applicationId === 'kpi-manager') sessionStorage.setItem('edukpi.pending', '1');
+      else rememberPendingApp(sessionStorage, applicationId);
+      navigateToAuth('login');
+      return;
+    }
+    if (!canUseApp(user, applicationId)) {
+      setAuthMessage('');
+      window.alert('Tài khoản của bạn chưa được cấp quyền sử dụng ứng dụng này. Vui lòng liên hệ quản trị viên.');
+      return;
+    }
     if (applicationId === 'learning-wall') {
-      if (currentUser && auth.currentUser) openLearningWallWorkspace(import.meta.env.BASE_URL);
+      if (user && auth.currentUser) openLearningWallWorkspace(import.meta.env.BASE_URL);
       else window.location.assign(LEARNING_WALL_URL);
       return;
     }
     if (applicationId === 'kpi-manager') {
-      if (currentUser && auth.currentUser) setCurrentView('kpi-manager');
-      else { sessionStorage.setItem('edukpi.pending', '1'); navigateToAuth('login'); }
+      setCurrentView('kpi-manager');
       return;
     }
     if (applicationId === 'plicker') {
       selectApplicationManifest('plicker', import.meta.env.BASE_URL);
       window.history.replaceState(window.history.state, '', createPlickerLaunchPath(import.meta.env.BASE_URL));
-      if (currentUser && auth.currentUser) {
-        setCurrentView('admin');
-      } else {
-        navigateToAuth('login');
-      }
+      setCurrentView('admin');
       return;
     }
     if (applicationId === 'exam-manager') {
-      if (currentUser && auth.currentUser) { setInitialExam(true); setCurrentView('admin'); }
-      else navigateToAuth('login');
+      setInitialExam(true); setCurrentView('admin');
       return;
     }
     setCurrentView(applicationId);
+  };
+
+  const openPendingApplication = (user: Teacher | 'admin') => {
+    const pending = takePendingApp(sessionStorage);
+    if (!pending || pending.startsWith('teaching-')) return;
+    if (canUseApp(user, pending)) launchApplication(pending as EcosystemApplicationId, user);
+    else setAuthMessage('Tài khoản của bạn chưa được cấp quyền sử dụng ứng dụng vừa chọn.');
   };
 
   const launchFromAgent = (id: AgentAppId) => {
@@ -392,6 +417,20 @@ export default function App() {
     launchApplication(id);
   };
   const renderCurrentView = () => {
+  if (PROTECTED_APPLICATION_VIEWS.has(currentView)) {
+    if (!authReady || !currentUser || !auth.currentUser) {
+      return <div className="flex min-h-screen items-center justify-center bg-slate-50 text-slate-600">Đang xác minh phiên đăng nhập...</div>;
+    }
+    if (!canUseApp(currentUser, currentView)) {
+      return <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-50 p-6 text-center text-slate-700">
+        <ShieldCheck className="h-12 w-12 text-indigo-500" />
+        <h1 className="text-xl font-bold text-slate-900">Chưa được cấp quyền</h1>
+        <p className="max-w-md text-sm">Tài khoản của bạn chưa được quản trị viên cấp quyền sử dụng ứng dụng này.</p>
+        <button type="button" onClick={() => setCurrentView('landing')} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500">Về màn hình chính</button>
+      </div>;
+    }
+  }
+
   if (currentView === 'kpi-manager' && currentUser && auth.currentUser) {
     return <KpiManager key={auth.currentUser.uid} currentUser={currentUser} teacherDirectory={currentUser==='admin'?teachers:[]} initialSchoolCode={kpiLoginCode} onBack={() => {setKpiLoginCode('');setCurrentView('landing');}} />;
   }
@@ -727,7 +766,8 @@ export default function App() {
     onTeacherLogin={() => { setInitialExam(false); if (currentUser && auth.currentUser) setCurrentView('admin'); else navigateToAuth('login'); }}
     onTeacherRegister={() => navigateToAuth('register')}
     onStudentLogin={() => setCurrentView('student_exam')}
-    onOpenProduct={launchApplication}
+    onOpenProduct={id => launchApplication(id)}
+    canUse={id => canUseApp(currentUser, id)}
     account={currentUser === 'admin' ? { name: 'Quản trị viên', email: auth.currentUser.email || '', isAdmin: true } : { name: currentUser.name, school: currentUser.school, email: currentUser.email }}
     onSignOut={currentUser ? () => {
       void signOut(auth).then(() => {
