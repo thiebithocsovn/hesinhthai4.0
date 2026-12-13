@@ -27,7 +27,7 @@ verify(!canUseApp(undefined, 'excel-merger'), 'An unknown session cannot open ap
 verify(ALL_PERMISSION_APP_IDS.every(id => canUseApp('admin', id)), 'Administrators can open every application.');
 
 // Backward compatible: existing teacher profiles without the field keep full access.
-const legacyTeacher = { id: 't1' };
+const legacyTeacher: { id: string; allowedApps?: string[] } = { id: 't1' };
 verify(ALL_PERMISSION_APP_IDS.every(id => canUseApp(legacyTeacher, id)), 'Profiles without allowedApps keep access to all applications.');
 equal(allowedAppIds(legacyTeacher).length, ALL_PERMISSION_APP_IDS.length, 'Legacy profiles count every application.');
 
