@@ -1,7 +1,7 @@
 export const KPI_KEYS = ['ethics','skills','innovation','quantity','quality','timeliness'] as const;
 export type KpiKey = (typeof KPI_KEYS)[number];
 export type KpiScores = Record<KpiKey, number>;
-export type KpiRole = 'teacher' | 'reviewer';
+export type KpiRole = 'teacher' | 'staff' | 'reviewer' | 'vice_principal';
 
 export interface KpiCriterion {
   key: KpiKey;
@@ -23,6 +23,12 @@ export interface KpiSchool {
   name: string;
   ownerUid: string;
   criteria: KpiCriterion[];
+  /** Trường cũ không có trường này được coi là đã xác minh. */
+  status?: 'pending' | 'verified';
+  /** Gói ứng dụng theo vai trò do ban giám hiệu đặt. */
+  roleApps?: Record<string, string[]>;
+  /** Gói ứng dụng tối đa do quản trị hệ thống đặt. */
+  appCeiling?: string[];
 }
 
 export interface KpiMember {
@@ -30,7 +36,10 @@ export interface KpiMember {
   name: string;
   team: string;
   role: KpiRole;
-  status: 'active';
+  status: 'active' | 'disabled';
+  email?: string;
+  grantApps?: string[];
+  revokeApps?: string[];
 }
 
 export interface KpiPeriod {

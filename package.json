@@ -35,6 +35,8 @@
     "test:student-portal": "node --import tsx scripts/test-exam-student-portal.ts && npm run test:teacher-printing",
     "test:kpi-analytics": "node --import tsx scripts/test-kpi-analytics.ts",
     "test:kpi-rules": "node --import tsx scripts/test-kpi-rules.ts",
+    "test:school-rules": "node --import tsx scripts/test-school-rules.ts",
+    "test:school-access": "node --import tsx scripts/test-school-access.ts",
     "test:exam-access-rules": "node --import tsx scripts/test-exam-access-rules.ts",
     "test:exam-privacy": "node --import tsx scripts/test-exam-privacy.ts",
     "test:ai-services": "node --import tsx scripts/test-ai-services.ts",

@@ -1,9 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Building2, CheckCircle2, ClipboardCheck, Copy, Download, LayoutDashboard, LockKeyhole, Plus, Save, ShieldCheck, Settings2, Users, BarChart3, ArrowRight, Search, ChevronDown, UserRound, LogIn, GraduationCap, BriefcaseBusiness } from 'lucide-react';
+import { ArrowLeft, Building2, CheckCircle2, ClipboardCheck, Copy, Download, LayoutDashboard, LockKeyhole, Plus, Save, ShieldCheck, Settings2, Users, BarChart3, ArrowRight, Search, ChevronDown, UserRound, LogIn } from 'lucide-react';
 import KpiInsights from './KpiInsights';
 import KpiLoginFrame from './KpiLoginFrame';
+import SchoolAdmin from './SchoolAdmin';
+import SchoolJoinPanel from './SchoolJoinPanel';
+import { isSchoolManagerRole, resolveSchoolRole, roleLabel as schoolRoleLabel, MEMBER_ROLES } from '../lib/schoolAccess';
 import { collection, doc, getDoc, onSnapshot, query, where, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase';
+import { createSchool as createSchoolDoc } from '../lib/schoolService';
 import type { Teacher } from '../types';
 import {
   DEFAULT_KPI_CRITERIA, KPI_KEYS, emptyKpiInputs, validateKpiCriteria, validateKpiScores,
@@ -13,13 +17,6 @@ import {
 } from '../lib/kpi';
 
 type Props = { currentUser: Teacher | 'admin'; onBack: () => void; initialSchoolCode?:string; teacherDirectory?:Teacher[] };
-type LoginRole = 'teacher' | 'staff' | 'reviewer' | 'principal';
-const LOGIN_ROLES = [
-  {id:'teacher' as const,label:'Giáo viên',description:'Phiếu đánh giá và báo cáo của riêng tôi',icon:GraduationCap},
-  {id:'staff' as const,label:'Nhân viên',description:'Phiếu đánh giá và báo cáo của riêng tôi',icon:BriefcaseBusiness},
-  {id:'reviewer' as const,label:'Tổ trưởng',description:'Xét duyệt và tổng hợp tổ được phân công',icon:Users},
-  {id:'principal' as const,label:'Hiệu trưởng',description:'Quản lý và tổng hợp toàn trường',icon:Building2},
-];
 const STATUS:Record<KpiEntryStatus,string> = {
   draft:'Bản nháp', submitted:'Chờ tổ duyệt', returned:'Cần chấm lại',
   reviewed:'Tổ đã duyệt', approved:'Đã phê duyệt',
@@ -58,9 +55,6 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
   const [connecting,setConnecting]=useState(false);
   const [connectAttempt,setConnectAttempt]=useState(0);
   const [memberResolved,setMemberResolved]=useState(false);
-  const [roleChoice,setRoleChoice]=useState<LoginRole|null>(null);
-  const [roleSession,setRoleSession]=useState<{uid:string;schoolCode:string;role:LoginRole}|null>(null);
-  const [roleError,setRoleError]=useState('');
   const [month,setMonth]=useState(currentMonth);
   const [period,setPeriod]=useState<KpiPeriod|null>(null);
   const [entries,setEntries]=useState<KpiEntry[]>([]);
@@ -82,22 +76,23 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
   const [directorySearch,setDirectorySearch]=useState('');
   const [directoryScope,setDirectoryScope]=useState<'school'|'all'>('school');
   const [manualMember,setManualMember]=useState(false);
-  const [view,setView]=useState<'overview'|'score'|'review'|'settings'>('overview');
+  const [view,setView]=useState<'overview'|'score'|'review'|'settings'|'school'>('overview');
   const [reportRefresh,setReportRefresh]=useState(0);
   const [reviewSearch,setReviewSearch]=useState('');
   const [reviewFilter,setReviewFilter]=useState('all');
 
+  // Vai trò được xác định tự động từ hồ sơ trường — không cần người dùng tự chọn.
   const assignedOwner=!!school && school.ownerUid===uid;
-  const assignedReviewer=member?.role==='reviewer' && member.status==='active';
-  const assignedPersonal=member?.role==='teacher' && member.status==='active';
-  const isMember=!!school && (assignedOwner || assignedReviewer || assignedPersonal);
-  const allowedRole=(role:LoginRole|null)=>role==='principal'?assignedOwner:role==='reviewer'?!assignedOwner&&assignedReviewer:role==='teacher'||role==='staff'?!assignedOwner&&!assignedReviewer&&assignedPersonal:false;
-  const activeRole=roleSession?.uid===uid&&roleSession?.schoolCode===schoolCode&&allowedRole(roleSession.role)?roleSession.role:null;
-  const isOwner=activeRole==='principal';
-  const isReviewer=isOwner||activeRole==='reviewer';
-  const roleLabel=LOGIN_ROLES.find(r=>r.id===activeRole)?.label||'Tài khoản Edu AI';
+  const schoolRole=resolveSchoolRole(school,member,uid);
+  const activeRole=schoolRole;
+  const isMember=!!school && schoolRole!==null;
+  // isOwner: ban giám hiệu (hiệu trưởng hoặc phó hiệu trưởng) — quản lý toàn trường.
+  const isOwner=isSchoolManagerRole(schoolRole);
+  const isPrincipal=schoolRole==='principal';
+  const isReviewer=isOwner||schoolRole==='reviewer';
+  const roleLabel=schoolRole?schoolRoleLabel(schoolRole):'Tài khoản Edu AI';
   const identity=member?.name||userName;
-  const workspaceReady=!!school&&isMember&&!connecting&&activeRole!==null;
+  const workspaceReady=!!school&&isMember&&!connecting;
   const criteria=period?.criteria || school?.criteria || DEFAULT_KPI_CRITERIA;
   const canEnter=period?.status==='open' && workspaceReady && (!myEntry || myEntry.status==='draft' || myEntry.status==='returned');
   const preview=useMemo(()=>validateKpiScores(scores,criteria),[scores,criteria]);
@@ -120,7 +115,7 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
   },[uid,initialSchoolCode]);
 
   useEffect(()=>{
-    setSchool(null);setMember(null);setMembers([]);setPeriod(null);setMemberResolved(false);setRoleSession(null);setRoleChoice(null);setRoleError('');setReviewTarget(null);
+    setSchool(null);setMember(null);setMembers([]);setPeriod(null);setMemberResolved(false);setReviewTarget(null);
     setEntries([]);setMyEntry(null);setScores(emptyKpiInputs());
     if(!uid || !schoolCode){setConnecting(false);return;}
     setConnecting(true);
@@ -146,7 +141,9 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
       if(isMember){try{localStorage.setItem('edukpi.school.'+uid,schoolCode);sessionStorage.setItem('edukpi.school.'+uid,schoolCode);}catch{/* storage unavailable */}}
     }
   },[school,schoolCode,uid,assignedOwner,isMember,memberResolved]);
-  useEffect(()=>{if((view==='review'&&!isReviewer)||(view==='settings'&&!isOwner))setView('overview');},[view,isReviewer,isOwner]);
+  useEffect(()=>{if((view==='review'&&!isReviewer)||((view==='settings'||view==='school')&&!isOwner))setView(isReviewer?'overview':'score');},[view,isReviewer,isOwner]);
+  // Giáo viên / nhân viên vào thẳng phiếu cá nhân; ban giám hiệu và tổ trưởng vào tổng quan.
+  useEffect(()=>{if(workspaceReady)setView(isReviewer?'overview':'score');},[workspaceReady,schoolCode,isReviewer]);
   useEffect(()=>{
     setPeriod(null);setMyEntry(null);setEntries([]);setScores(emptyKpiInputs());setReviewTarget(null);
   },[schoolCode,month,activeRole]);
@@ -186,16 +183,8 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
       err=>fail(err));
   },[workspaceReady,isReviewer,isOwner,member?.team,schoolCode]);
 
-  function enterRole(){
-    if(!school||connecting||!roleChoice||!allowedRole(roleChoice)){
-      setRoleError('Tài khoản chưa được cấp quyền cho vai trò này. Hãy chọn đúng chức vụ hoặc liên hệ quản trị nhà trường.');
-      return;
-    }
-    setRoleError('');setError('');setView(roleChoice==='teacher'||roleChoice==='staff'?'score':'overview');
-    setRoleSession({uid,schoolCode,role:roleChoice});
-  }
   function changeRole(){
-    setRoleSession(null);setRoleChoice(null);setRoleError('');setReviewTarget(null);setView('overview');
+    setReviewTarget(null);setView('overview');
   }
   function connect() {
     const code=lookupCode.trim();
@@ -217,13 +206,13 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
       // An existing school's immutable owner and creation timestamp are protected by Firestore rules.
       // This write must be a new document, never an overwrite or merge of an existing school.
       try {
-        await setDoc(ref,{name:schoolName.trim(),ownerUid:uid,criteria:DEFAULT_KPI_CRITERIA,createdAt:serverTimestamp()});
+        await createSchoolDoc(db,code,schoolName,uid);
       } catch(err) {
         if((err as {code?:string})?.code==='permission-denied')throw new Error('Không thể tạo trường: mã có thể đã được sử dụng hoặc tài khoản chưa có quyền. Hãy thử vào trường bằng mã đã có hoặc liên hệ quản trị.');
         throw err;
       }
       setShowCreate(false);setNewSchoolCode('');setConnecting(true);setMemberResolved(false);setLookupCode(ref.id);setSchoolCode(ref.id);setConnectAttempt(n=>n+1);setView('overview');
-      success('Đã tạo trường với mã '+code+'. Hãy phân quyền giáo viên và mở kỳ đánh giá.');
+      success('Đã tạo trường với mã '+code+' (chờ quản trị hệ thống xác minh). Vào “Quản trị trường” để gửi link mời giáo viên.');
     });
   }
   async function openPeriod() {
@@ -343,7 +332,7 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
     setUidToAdd(profile.uid);setNameToAdd(existing?.name||profile.name);setTeamToAdd(existing?.team||profile.team||'');setRoleToAdd(existing?.role||profile.role||'teacher');
     setNotice('Đã chọn '+profile.name+'. Chọn tổ và vai trò, sau đó lưu phân quyền.');setError('');
   }
-  const actions=[{key:'overview' as const,name:'Tổng quan & báo cáo',icon:LayoutDashboard},{key:'score' as const,name:'KPI cá nhân',icon:ClipboardCheck},...(isReviewer?[{key:'review' as const,name:'Xét duyệt KPI',icon:ShieldCheck}]:[]),...(isOwner?[{key:'settings' as const,name:'Nhân sự & thiết lập',icon:Settings2}]:[])];
+  const actions=[{key:'overview' as const,name:'Tổng quan & báo cáo',icon:LayoutDashboard},{key:'score' as const,name:'KPI cá nhân',icon:ClipboardCheck},...(isReviewer?[{key:'review' as const,name:'Xét duyệt KPI',icon:ShieldCheck}]:[]),...(isOwner?[{key:'school' as const,name:'Quản trị trường',icon:Building2},{key:'settings' as const,name:'Thiết lập KPI',icon:Settings2}]:[])];
 
   return <main className="min-h-screen flex-1 overflow-auto bg-[#f4f6fa] text-slate-900">
     <div className="mx-auto max-w-[1600px] px-3 py-4 sm:px-6 lg:px-8">
@@ -364,7 +353,7 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
       {error && <p role="alert" className="mb-4 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p>}
       {!uid && <div className={box}>Đăng nhập bằng tài khoản Edu AI để sử dụng EduKPI. Giáo viên, tổ trưởng và hiệu trưởng dùng cùng một tài khoản hệ thống theo quyền được cấp.<button type="button" className={primary+' mt-4'} onClick={onBack}><LogIn size={16}/> Quay lại cổng Edu AI</button></div>}
       {uid&&connecting&&<section className={box+' mx-auto max-w-xl'} role="status"><h2 className="text-lg font-semibold">Đang kết nối nhà trường</h2><p className="mt-2 text-sm text-slate-500">Đang kiểm tra tài khoản và quyền truy cập...</p><button type="button" className={secondary+' mt-4'} onClick={leaveSchool}>Đổi mã trường</button></section>}
-      {uid&&!school&&!connecting&&<KpiLoginFrame subtitle="Bước 1/2 · Thông tin đơn vị">
+      {uid&&!school&&!connecting&&<KpiLoginFrame subtitle="Thông tin đơn vị">
         <h2 className="text-sm font-bold uppercase text-slate-900">Thông tin đơn vị</h2>
         <p className="mt-2 text-sm leading-6 text-slate-500">Đã xác thực tài khoản Edu AI: <strong>{identity}</strong>. Nhập mã trường để tiếp tục.</p>
         <form className="mt-6" onSubmit={e=>{e.preventDefault();connect();}}>
@@ -377,33 +366,19 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
           {showCreate&&<div className="mt-4"><p className="mb-3 text-sm text-slate-500">Chỉ khởi tạo khi đơn vị chưa có không gian EduKPI. Không tạo lại trường đã tồn tại.</p><label htmlFor="kpi-school-name" className="text-sm font-medium">Tên trường</label><input id="kpi-school-name" className={inputClass+' mt-1'} value={schoolName} onChange={e=>setSchoolName(e.target.value)} placeholder="Tên đầy đủ của đơn vị"/><label htmlFor="kpi-new-school-code" className="mt-4 block text-sm font-medium">Mã trường</label><input id="kpi-new-school-code" className={inputClass+' mt-1 font-mono'} value={newSchoolCode} onChange={e=>setNewSchoolCode(e.target.value.toUpperCase())} maxLength={32} autoComplete="off" spellCheck={false} placeholder="Nhập mã trường do đơn vị đặt"/><p className="mt-1.5 text-xs leading-5 text-slate-500">Có thể dùng mã cơ sở giáo dục của Bộ GD&ĐT nếu đã xác minh đúng. Mã tự đặt không được hệ thống xác thực là mã MOET. Mã này dùng chung để vào trường, không thay thế phân quyền.</p><button type="button" disabled={busy||!schoolName.trim()||!/^[A-Z0-9_-]{4,32}$/.test(newSchoolCode.trim())} className={secondary+' mt-3 w-full'} onClick={()=>void createSchool()}><Plus size={16}/> Khởi tạo không gian trường</button></div>}
         </div>
       </KpiLoginFrame>}
-      {uid && school && !connecting && memberResolved && !isMember && <section className={box}>
-        <h2 className="text-xl font-semibold">Tài khoản chưa có quyền vào trường</h2>
-        <p className="mt-2 text-slate-600">Nhà trường cần cấp quyền cho tài khoản Edu AI của bạn tại {school.name}.</p>
+      {uid && school && !connecting && memberResolved && !isMember && <section className={box+' mx-auto max-w-xl'}>
+        <h2 className="text-xl font-semibold">Bạn chưa là thành viên của {school.name}</h2>
+        <p className="mt-2 text-sm text-slate-600">Gửi yêu cầu tham gia; ban giám hiệu duyệt xong bạn vào được ngay với đúng vai trò.</p>
+        <div className="mt-4"><SchoolJoinPanel uid={uid} name={userName} email={auth.currentUser?.email||''} lockedCode={schoolCode}/></div>
         <button type="button" onClick={leaveSchool} className={secondary+' mt-4'}>Nhập mã khác</button>
       </section>}
-      {uid&&school&&isMember&&!connecting&&!workspaceReady&&<KpiLoginFrame subtitle="Bước 2/2 · Chọn vai trò đăng nhập">
-        <p className="text-xs font-bold uppercase tracking-widest text-[#007ca6]">Vai trò đăng nhập</p>
-        <h2 className="mt-2 text-center text-2xl font-bold">Chọn vai trò làm việc</h2>
-        <p className="mt-2 text-center text-sm font-semibold text-slate-700">{school.name}</p>
-        <p className="mt-2 text-center text-sm text-slate-500">Đăng nhập với tài khoản {identity}. Hệ thống kiểm tra quyền đã cấp trước khi mở hồ sơ.</p>
-        <fieldset className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2"><legend className="sr-only">Vai trò đăng nhập</legend>
-          {LOGIN_ROLES.map(item=><label key={item.id} className={'flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-colors '+(roleChoice===item.id?'border-indigo-600 bg-indigo-50 ring-1 ring-indigo-600':'border-slate-200 hover:bg-slate-50')}>
-            <input type="radio" name="kpi-role" value={item.id} checked={roleChoice===item.id} onChange={()=>{setRoleChoice(item.id);setRoleError('');}} className="mt-1 accent-indigo-700"/>
-            <div><item.icon size={24} className="mb-2 text-indigo-700"/><p className="font-bold">{item.label}</p><p className="mt-1 text-xs leading-5 text-slate-500">{item.description}</p></div>
-          </label>)}
-        </fieldset>
-        {roleError&&<p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{roleError}</p>}
-        <button type="button" disabled={!roleChoice} onClick={enterRole} className="mt-5 flex w-full items-center justify-center gap-2 rounded-md bg-[#a02555] px-4 py-3 text-sm font-semibold text-white hover:bg-[#832046] disabled:opacity-50"><LogIn size={17}/> Đăng nhập EduKPI</button>
-        <button type="button" onClick={leaveSchool} className={secondary+' mt-2 w-full'}><ArrowLeft size={16}/> Đổi mã trường</button>
-        <p className="mt-4 text-center text-xs leading-5 text-slate-500">Giáo viên và nhân viên chỉ được xem hồ sơ cá nhân. Việc chọn chức vụ không tự cấp quyền quản trị.</p>
-      </KpiLoginFrame>}
       {uid && school && workspaceReady && <div className="grid items-start gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
         <aside className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm lg:sticky lg:top-4">
           <div className="border-b border-slate-100 px-3 pb-4 pt-2">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-indigo-700"><Building2 size={16}/> Nhà trường</div>
             <h2 className="mt-2 break-words text-base font-bold leading-snug">{school.name}</h2>
             <p className="mt-2 text-xs text-slate-500">{roleLabel}{!isOwner&&member?.team?' · '+member.team:''}</p>
+            {school.status==='pending'&&<p className="mt-2 inline-block rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">Chờ xác minh</p>}
             {isOwner&&<button type="button" onClick={()=>copyText(schoolCode,'Đã sao chép mã trường.')} className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-700"><Copy size={14}/> Sao chép mã trường</button>}
           </div>
           <nav aria-label="Điều hướng EduKPI" className="mt-3 flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible">
@@ -415,7 +390,8 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
           <p className="hidden border-t border-slate-100 px-3 pb-2 pt-4 mt-3 text-xs leading-5 text-slate-500 lg:block"><ShieldCheck size={14} className="mr-1 inline text-indigo-700"/> Dữ liệu hiển thị theo quyền của tài khoản.</p>
         </aside>
         <div className="min-w-0">
-        <section className={box+' mb-4'}>
+        {view==='school'&&isOwner&&schoolRole&&<SchoolAdmin schoolId={schoolCode} school={school} uid={uid} userName={identity} role={schoolRole}/>}
+        {view!=='school'&&<section className={box+' mb-4'}>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div><p className="text-xs font-semibold uppercase tracking-widest text-indigo-600">{actions.find(a=>a.key===view)?.name||'Tổng quan'}</p>
               <h2 className="mt-1 text-xl font-bold">Kỳ đánh giá · Tháng {Number(month.slice(-2))}/{month.slice(0,4)}</h2>
@@ -433,7 +409,7 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
           </div>
           {period ? <p className="mt-4 text-sm text-slate-600">Trạng thái kỳ: <strong>{period.status==='open'?'Đang nhận điểm':'Đã khóa'}</strong> • Bộ tiêu chí được giữ cố định cho kỳ này.</p> :
             <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Tháng {month} chưa được nhà trường mở kỳ đánh giá.</p>}
-        </section>
+        </section>}
 
         {view==='overview'&&<KpiInsights schoolCode={schoolCode} schoolName={school.name} uid={uid} month={month} isOwner={isOwner} isReviewer={isReviewer} memberTeam={member?.team||''} members={isReviewer?members:member?[member]:[]} refreshKey={reportRefresh} onOpenReview={()=>setView('review')}/>}
         {isOwner && view==='settings' && <section className={box+' mb-4'}>
@@ -453,13 +429,13 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
               <div className="mt-3 grid gap-3 sm:grid-cols-3">
                 <label className="text-xs font-medium text-slate-600">Họ và tên<input className={inputClass+' mt-1'} placeholder="Chọn tài khoản trong danh sách" value={nameToAdd} readOnly={!manualMember} onChange={e=>setNameToAdd(e.target.value)}/></label>
                 <label className="text-xs font-medium text-slate-600">Tổ / bộ phận<input className={inputClass+' mt-1'} placeholder="Ví dụ: Tổ Văn phòng" value={teamToAdd} onChange={e=>setTeamToAdd(e.target.value)}/></label>
-                <label className="text-xs font-medium text-slate-600">Vai trò KPI<select className={inputClass+' mt-1'} value={roleToAdd} onChange={e=>setRoleToAdd(e.target.value as KpiRole)}><option value="teacher">Giáo viên / nhân viên</option><option value="reviewer">Tổ trưởng / người duyệt</option></select></label>
+                <label className="text-xs font-medium text-slate-600">Vai trò KPI<select className={inputClass+' mt-1'} value={roleToAdd} onChange={e=>setRoleToAdd(e.target.value as KpiRole)}>{MEMBER_ROLES.filter(item=>isPrincipal||item!=='vice_principal').map(item=><option key={item} value={item}>{schoolRoleLabel(item)}</option>)}</select></label>
               </div>
               <button className={primary+' mt-3'} disabled={busy||!uidToAdd||!nameToAdd.trim()||!teamToAdd.trim()} onClick={()=>void addMember()}><Save size={16}/> Lưu phân quyền</button>
             </div>
             <h4 className="mt-6 font-bold">Thành viên KPI của trường</h4>
             <div className="mt-3 overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b text-slate-500"><th className="py-2">Họ tên</th><th>Tổ / bộ phận</th><th>Vai trò</th><th>Thao tác</th></tr></thead>
-              <tbody>{members.map(item=><tr key={item.uid} className="border-b border-slate-100"><td className="py-3 font-medium">{item.name}</td><td>{item.team}</td><td>{item.role==='reviewer'?'Tổ trưởng':'Giáo viên / nhân viên'}</td><td><button type="button" onClick={()=>selectMember(item)} className="text-xs font-semibold text-indigo-700 hover:underline">Chỉnh sửa</button></td></tr>)}</tbody>
+              <tbody>{members.map(item=><tr key={item.uid} className="border-b border-slate-100"><td className="py-3 font-medium">{item.name}</td><td>{item.team}</td><td>{schoolRoleLabel(item.role)}{item.status==='disabled'?' (tạm khóa)':''}</td><td><button type="button" onClick={()=>selectMember(item)} className="text-xs font-semibold text-indigo-700 hover:underline">Chỉnh sửa</button></td></tr>)}</tbody>
             </table>{!members.length&&<p className="py-4 text-sm text-slate-500">Chưa có thành viên được phân quyền.</p>}</div>
           </div>}
           {editingCriteria && <div className="mt-4 border-t border-slate-200 pt-4">

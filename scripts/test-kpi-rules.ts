@@ -41,7 +41,7 @@ try {
   const outsider=environment.authenticatedContext(ids.outsider).firestore();
   const anonymous=environment.unauthenticatedContext().firestore();
 
-  const base=(name:string,ownerUid:string)=>({name,ownerUid,criteria:DEFAULT_KPI_CRITERIA,createdAt:serverTimestamp()});
+  const base=(name:string,ownerUid:string)=>({name,ownerUid,criteria:DEFAULT_KPI_CRITERIA,createdAt:serverTimestamp(),status:'pending'});
   await assertSucceeds(setDoc(doc(ownerA,'kpiSchools',ids.schoolA),base('THCS A',ids.ownerA)));
   await assertSucceeds(setDoc(doc(ownerB,'kpiSchools',ids.schoolB),base('THCS B',ids.ownerB)));
   await assertSucceeds(getDoc(ownerDoc(ids.schoolA)));

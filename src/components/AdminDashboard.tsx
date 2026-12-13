@@ -1,6 +1,7 @@
 import { openLearningWallWorkspace } from '../ecosystem';
 import React, { lazy, useState, useRef, useEffect, useMemo } from 'react';
 import EduAgentDock from './EduAgentDock';
+import SchoolRegistryPanel from './SchoolRegistryPanel';
 import TeacherDirectory from './TeacherDirectory';
 import { VIETNAM_PROVINCES, isVietnamProvince } from '../lib/vietnamProvinces';
 import { resolveAgentContext, type AgentAppId } from '../lib/eduAgentCore';
@@ -698,14 +699,14 @@ export default function AdminDashboard({ onLogout, onHome, onAgentLaunch, initia
       {/* Main Content */}
       <main className="min-w-0 flex-1 flex flex-col overflow-hidden pb-16 md:pb-0">
         {activeTab === 'teachers' ? (
-          accessScope.role === 'administrator' ? <TeacherDirectory
+          accessScope.role === 'administrator' ? <><SchoolRegistryPanel teachers={teachers} /><TeacherDirectory
             teachers={teachers}
             onAdd={(region) => { setNewTeacher(previous => ({...previous, province: region?.province || '', school: region?.school || ''})); setIsAddModalOpen(true); }}
             onEdit={openEditModal}
             onPassword={handleResetPassword}
             onToggle={handleToggleStatus}
             onDelete={handleDeleteTeacher}
-          /> : <div className="p-8 text-center text-slate-600">Bạn không có quyền quản lý tài khoản giáo viên.</div>
+          /></> : <div className="p-8 text-center text-slate-600">Bạn không có quyền quản lý tài khoản giáo viên.</div>
         ) : activeLibraryView === 'main' ? (
           <>
             <header className="lib-header lib-font">

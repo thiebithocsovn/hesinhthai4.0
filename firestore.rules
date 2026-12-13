@@ -33,6 +33,57 @@ service cloud.firestore {
         get(/databases/$(database)/documents/teachers/$(request.auth.uid)).data.status == 'active';
     }
 
+    function teacherPath(uid) {
+      return /databases/$(database)/documents/teachers/$(uid);
+    }
+
+    // Quyền dùng ứng dụng do nhà trường cấp (teachers/{uid}.allowedApps).
+    // Tài khoản không có allowedApps giữ nguyên quyền dùng mọi ứng dụng như trước.
+    function appAllowed(appIds) {
+      return isAdmin() || !exists(teacherPath(request.auth.uid)) ||
+        !('allowedApps' in get(teacherPath(request.auth.uid)).data) ||
+        get(teacherPath(request.auth.uid)).data.allowedApps.hasAny(appIds);
+    }
+
+    // Ban giám hiệu chỉ được sửa ba trường của hồ sơ giáo viên: kích hoạt,
+    // trường quản lý và danh sách ứng dụng (trong gói tối đa của trường).
+    function teacherAppsWithinSchool(schoolId) {
+      return !('allowedApps' in incoming()) || (
+        kpiAppListSafe(incoming().allowedApps) &&
+        (!('appCeiling' in kpiSchoolData(schoolId)) ||
+          incoming().allowedApps.hasOnly(kpiSchoolData(schoolId).appCeiling))
+      );
+    }
+    function schoolCanManageAccount(schoolId, teacherId) {
+      return exists(kpiSchoolPath(schoolId)) && kpiManager(schoolId) && (
+        exists(kpiRequestPath(schoolId, teacherId)) ||
+        exists(kpiMemberPath(schoolId, teacherId)) ||
+        kpiSchoolData(schoolId).ownerUid == teacherId ||
+        existing().get('schoolId', '') == schoolId
+      );
+    }
+    function schoolManagesTeacher(teacherId) {
+      return isSignedIn() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status','allowedApps','schoolId']) &&
+        incoming().get('id', '') == existing().get('id', '') && (
+          (
+            isValidId(incoming().get('schoolId', '')) &&
+            schoolCanManageAccount(incoming().schoolId, teacherId) &&
+            existing().get('schoolId', '') in ['', incoming().schoolId] &&
+            (incoming().status == existing().status ||
+              (incoming().status == 'active' && kpiVerified(incoming().schoolId))) &&
+            teacherAppsWithinSchool(incoming().schoolId)
+          ) || (
+            // Cho thôi quản lý: trở về tài khoản độc lập, giữ nguyên trạng thái.
+            isValidId(existing().get('schoolId', '')) &&
+            kpiManager(existing().schoolId) &&
+            incoming().get('schoolId', '') == '' &&
+            incoming().status == existing().status &&
+            !('allowedApps' in incoming())
+          )
+        );
+    }
+
     function isValidId(id) {
       return id is string && id.size() > 0 && id.size() <= 128 &&
         id.matches('^[a-zA-Z0-9_\\-]+$');
@@ -256,7 +307,8 @@ service cloud.firestore {
         incoming().status == 'inactive' &&
         !('password' in incoming())
       );
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin() || schoolManagesTeacher(teacherId);
+      allow delete: if isAdmin();
     }
 
     match /timetable_workspaces/{teacherId} {
@@ -272,7 +324,8 @@ service cloud.firestore {
     match /categories/{categoryId} {
       allow read: if mayAccess(existing(), 'authorId');
       allow create: if isAdmin() || (
-        ownsField(incoming(), 'authorId') && categoryOwnerIsConsistent()
+        ownsField(incoming(), 'authorId') && categoryOwnerIsConsistent() &&
+        appAllowed(['learning-wall', 'plicker'])
       );
       allow update: if isAdmin() || (
         ownsField(existing(), 'authorId') && ownerRemainsUnchanged('authorId') &&
@@ -284,7 +337,8 @@ service cloud.firestore {
     match /wall_posts/{postId} {
       allow read: if mayAccess(existing(), 'authorId');
       allow create: if isAdmin() || (
-        ownsField(incoming(), 'authorId') && wallPostOwnerIsConsistent()
+        ownsField(incoming(), 'authorId') && wallPostOwnerIsConsistent() &&
+        appAllowed(['learning-wall', 'plicker'])
       );
       allow update: if isAdmin() || (
         ownsField(existing(), 'authorId') &&
@@ -403,7 +457,9 @@ service cloud.firestore {
     match /exams/{examId} {
       // Questions, answers, shuffled versions and roster lookup data are always private.
       allow read: if mayAccess(existing(), 'teacherId');
-      allow create: if isAdmin() || ownsField(incoming(), 'teacherId');
+      allow create: if isAdmin() || (
+        ownsField(incoming(), 'teacherId') && appAllowed(['exam-manager', 'question-studio'])
+      );
       allow update: if isAdmin() || (
         ownsField(existing(), 'teacherId') && ownerRemainsUnchanged('teacherId')
       );
@@ -606,7 +662,10 @@ service cloud.firestore {
       allow create, update: if isAdmin() && publicPlatformStatsAreSafe(statId, incoming());
       allow delete: if isAdmin();
     }
-    // EduKPI AI: isolated school workspaces. A school identifier is not a credential.
+    // EduKPI AI / Trường học: isolated school workspaces. A school identifier is not a credential.
+    // Một "trường" (kpiSchools/{mã}) là đơn vị quản lý của cả hệ sinh thái:
+    // chủ trường (hiệu trưởng) và phó hiệu trưởng duyệt thành viên, chia tổ,
+    // gán vai trò và gói ứng dụng; quản trị hệ thống chỉ xác minh trường.
     function kpiSchoolPath(schoolId) {
       return /databases/$(database)/documents/kpiSchools/$(schoolId);
     }
@@ -616,22 +675,59 @@ service cloud.firestore {
     function kpiPeriodPath(schoolId, month) {
       return /databases/$(database)/documents/kpiSchools/$(schoolId)/periods/$(month);
     }
+    function kpiRequestPath(schoolId, uid) {
+      return /databases/$(database)/documents/kpiSchools/$(schoolId)/requests/$(uid);
+    }
+    function kpiSchoolData(schoolId) {
+      return get(kpiSchoolPath(schoolId)).data;
+    }
+    function kpiMemberData(schoolId) {
+      return get(kpiMemberPath(schoolId, request.auth.uid)).data;
+    }
     function kpiOwner(schoolId) {
       return isSignedIn() && exists(kpiSchoolPath(schoolId)) &&
-        get(kpiSchoolPath(schoolId)).data.ownerUid == request.auth.uid;
+        kpiSchoolData(schoolId).ownerUid == request.auth.uid;
     }
     function kpiActiveMember(schoolId) {
       return isSignedIn() && exists(kpiMemberPath(schoolId, request.auth.uid)) &&
-        get(kpiMemberPath(schoolId, request.auth.uid)).data.status == 'active';
+        kpiMemberData(schoolId).status == 'active';
     }
     function kpiCanAccess(schoolId) {
       return kpiOwner(schoolId) || kpiActiveMember(schoolId);
     }
-    function kpiReviewer(schoolId) {
+    // Hiệu trưởng hoặc phó hiệu trưởng: quản lý toàn trường.
+    function kpiManager(schoolId) {
       return kpiOwner(schoolId) || (
-        kpiActiveMember(schoolId) &&
-        get(kpiMemberPath(schoolId, request.auth.uid)).data.role == 'reviewer'
+        kpiActiveMember(schoolId) && kpiMemberData(schoolId).role == 'vice_principal'
       );
+    }
+    function kpiReviewer(schoolId) {
+      return kpiManager(schoolId) || (
+        kpiActiveMember(schoolId) && kpiMemberData(schoolId).role == 'reviewer'
+      );
+    }
+    // Ban giám hiệu thấy toàn trường; tổ trưởng chỉ thấy tổ của mình.
+    function kpiSeesTeam(schoolId, team) {
+      return kpiManager(schoolId) || team == kpiMemberData(schoolId).team;
+    }
+    // Trường cũ (chưa có trường status) được coi là đã xác minh.
+    function kpiVerified(schoolId) {
+      return !('status' in kpiSchoolData(schoolId)) || kpiSchoolData(schoolId).status == 'verified';
+    }
+    function kpiAppListSafe(apps) {
+      return apps is list && apps.size() <= 64;
+    }
+    function kpiRoleAppsSafe(roleApps) {
+      return roleApps is map &&
+        roleApps.keys().hasOnly(['principal','vice_principal','reviewer','teacher','staff']) &&
+        (!('principal' in roleApps) || kpiAppListSafe(roleApps.principal)) &&
+        (!('vice_principal' in roleApps) || kpiAppListSafe(roleApps.vice_principal)) &&
+        (!('reviewer' in roleApps) || kpiAppListSafe(roleApps.reviewer)) &&
+        (!('teacher' in roleApps) || kpiAppListSafe(roleApps.teacher)) &&
+        (!('staff' in roleApps) || kpiAppListSafe(roleApps.staff));
+    }
+    function kpiNameSafe(value) {
+      return value is string && value.size() > 0 && value.size() <= 160;
     }
     function kpiCriteriaSafe(criteria) {
       return criteria is list && criteria.size() == 6 &&
@@ -697,60 +793,177 @@ service cloud.firestore {
          (kpiScoresSafe(data.reviewScores, criteria) &&
           data.reviewTotal == kpiTotal(data.reviewScores)));
     }
+    // Vai trò của người gọi trong trường, tính một lần để tiết kiệm giới hạn biểu thức.
+    function kpiActor(schoolId) {
+      let school = get(kpiSchoolPath(schoolId)).data;
+      let path = kpiMemberPath(schoolId, request.auth.uid);
+      let me = exists(path) ? get(path).data : {'status': '', 'role': '', 'team': ''};
+      let active = me.status == 'active';
+      let owner = school.ownerUid == request.auth.uid;
+      let manager = owner || (active && me.role == 'vice_principal');
+      return {
+        'owner': owner, 'active': active, 'manager': manager,
+        'reviewer': manager || (active && me.role == 'reviewer'), 'team': me.team
+      };
+    }
+    function kpiEntryUpdateAllowed(schoolId, month, employeeUid) {
+      let periodPath = kpiPeriodPath(schoolId, month);
+      let period = get(periodPath).data;
+      let actor = kpiActor(schoolId);
+      let changed = incoming().diff(existing()).affectedKeys();
+      let self = isOwner(employeeUid);
+      return exists(periodPath) && period.status == 'open' &&
+        incoming().uid == existing().uid &&
+        incoming().name == existing().name &&
+        incoming().team == existing().team &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (self && (actor.active || actor.owner) &&
+            existing().status in ['draft','returned'] &&
+            incoming().status in ['draft','submitted'] &&
+            (existing().status == 'returned' ?
+              (changed.hasOnly(['selfScores','selfTotal','status','updatedAt',
+                  'reviewScores','reviewTotal','note','reviewedBy']) &&
+                incoming().reviewScores == null && incoming().reviewTotal == null &&
+                incoming().note == '' && incoming().reviewedBy == '') :
+              changed.hasOnly(['selfScores','selfTotal','status','updatedAt'])) &&
+            appAllowed(['kpi-manager']))
+          ||
+          (!self && actor.reviewer &&
+            (actor.manager || existing().team == actor.team) &&
+            existing().status in ['submitted','reviewed'] &&
+            incoming().status in ['reviewed','returned'] &&
+            (incoming().status != 'returned' || incoming().note.size() > 0) &&
+            incoming().reviewScores != null &&
+            incoming().reviewTotal == kpiTotal(incoming().reviewScores) &&
+            incoming().reviewedBy == request.auth.uid &&
+            changed.hasOnly(['reviewScores','reviewTotal','note','reviewedBy','status','updatedAt']))
+          ||
+          (!self && actor.manager &&
+            existing().status == 'reviewed' && incoming().status == 'approved' &&
+            incoming().approvedBy == request.auth.uid &&
+            changed.hasOnly(['status','approvedBy','updatedAt']))
+        ) &&
+        kpiEntryShape(employeeUid, period.criteria);
+    }
     function kpiPeriodOpen(schoolId, month) {
       return exists(kpiPeriodPath(schoolId, month)) &&
         get(kpiPeriodPath(schoolId, month)).data.status == 'open';
     }
 
     match /kpiSchools/{schoolId} {
-      allow get: if kpiCanAccess(schoolId);
-      allow list: if false;
-      allow create: if (isActiveTeacher() || isAdmin()) &&
-        incoming().keys().hasAll(['name','ownerUid','criteria','createdAt']) &&
-        incoming().keys().hasOnly(['name','ownerUid','criteria','createdAt']) &&
+      allow get: if kpiCanAccess(schoolId) || isAdmin();
+      allow list: if isAdmin();
+      // Bất kỳ tài khoản đã đăng ký (kể cả đang chờ duyệt) đều khởi tạo được trường;
+      // trường mới ở trạng thái "pending" cho tới khi quản trị hệ thống xác minh.
+      allow create: if isSignedIn() && isValidId(schoolId) &&
+        (isAdmin() || exists(teacherPath(request.auth.uid))) &&
+        appAllowed(['kpi-manager', 'school-admin']) &&
+        incoming().keys().hasAll(['name','ownerUid','criteria','createdAt','status']) &&
+        incoming().keys().hasOnly(['name','ownerUid','criteria','createdAt','status','roleApps']) &&
         incoming().ownerUid == request.auth.uid &&
-        incoming().name is string && incoming().name.size() > 0 && incoming().name.size() <= 160 &&
+        kpiNameSafe(incoming().name) &&
         incoming().createdAt == request.time &&
+        (incoming().status == 'pending' || (isAdmin() && incoming().status == 'verified')) &&
+        (!('roleApps' in incoming()) || kpiRoleAppsSafe(incoming().roleApps)) &&
         kpiCriteriaSafe(incoming().criteria);
-      allow update: if kpiOwner(schoolId) &&
-        incoming().ownerUid == existing().ownerUid &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().keys().hasOnly(['name','ownerUid','criteria','createdAt']) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['name','criteria']) &&
-        incoming().name is string && incoming().name.size() > 0 && incoming().name.size() <= 160 &&
-        kpiCriteriaSafe(incoming().criteria);
+      allow update: if (
+          kpiManager(schoolId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name','criteria','roleApps']) &&
+          kpiNameSafe(incoming().name) &&
+          kpiCriteriaSafe(incoming().criteria) &&
+          (!('roleApps' in incoming()) || kpiRoleAppsSafe(incoming().roleApps))
+        ) || (
+          // Chuyển quyền chủ trường cho một phó hiệu trưởng đang hoạt động.
+          kpiOwner(schoolId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid']) &&
+          isValidId(incoming().ownerUid) && incoming().ownerUid != request.auth.uid &&
+          exists(kpiMemberPath(schoolId, incoming().ownerUid)) &&
+          get(kpiMemberPath(schoolId, incoming().ownerUid)).data.status == 'active' &&
+          get(kpiMemberPath(schoolId, incoming().ownerUid)).data.role == 'vice_principal'
+        ) || (
+          // Quản trị hệ thống: xác minh trường và đặt gói ứng dụng tối đa.
+          isAdmin() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status','appCeiling','verifiedAt']) &&
+          incoming().get('status', 'verified') in ['pending','verified'] &&
+          (!('appCeiling' in incoming()) || kpiAppListSafe(incoming().appCeiling))
+        );
       allow delete: if false;
 
       match /members/{memberUid} {
-        allow get: if isOwner(memberUid) || (kpiReviewer(schoolId) && (
-          kpiOwner(schoolId) || existing().team == get(kpiMemberPath(schoolId, request.auth.uid)).data.team
-        ));
-        allow list: if kpiReviewer(schoolId) && (kpiOwner(schoolId) ||
-          existing().team == get(kpiMemberPath(schoolId, request.auth.uid)).data.team);
-        allow create, update: if kpiOwner(schoolId) &&
+        allow get: if isOwner(memberUid) || (kpiReviewer(schoolId) && kpiSeesTeam(schoolId, existing().team));
+        allow list: if kpiReviewer(schoolId) && kpiSeesTeam(schoolId, existing().team);
+        allow create, update: if kpiManager(schoolId) &&
           isValidId(memberUid) &&
           incoming().keys().hasAll(['uid','name','team','role','status']) &&
-          incoming().keys().hasOnly(['uid','name','team','role','status']) &&
+          incoming().keys().hasOnly(['uid','name','team','role','status','email','grantApps','revokeApps']) &&
           incoming().uid == memberUid &&
-          incoming().name is string && incoming().name.size() > 0 && incoming().name.size() <= 160 &&
+          kpiNameSafe(incoming().name) &&
           incoming().team is string && incoming().team.size() <= 120 &&
-          incoming().role in ['teacher','reviewer'] &&
-          incoming().status == 'active' &&
-          exists(/databases/$(database)/documents/teachers/$(memberUid)) &&
-          get(/databases/$(database)/documents/teachers/$(memberUid)).data.status == 'active';
-        allow delete: if kpiOwner(schoolId);
+          incoming().role in ['teacher','staff','reviewer','vice_principal'] &&
+          incoming().status in ['active','disabled'] &&
+          (!('email' in incoming()) || (incoming().email is string && incoming().email.size() <= 254)) &&
+          (!('grantApps' in incoming()) || kpiAppListSafe(incoming().grantApps)) &&
+          (!('revokeApps' in incoming()) || kpiAppListSafe(incoming().revokeApps)) &&
+          // Phó hiệu trưởng không tự tạo/sửa phó hiệu trưởng khác hay hồ sơ của chủ trường.
+          (kpiOwner(schoolId) || (
+            incoming().role != 'vice_principal' &&
+            (resource == null || existing().role != 'vice_principal') &&
+            memberUid != kpiSchoolData(schoolId).ownerUid
+          )) &&
+          (incoming().status != 'active' || (
+            existsAfter(teacherPath(memberUid)) &&
+            getAfter(teacherPath(memberUid)).data.status == 'active'
+          ));
+        allow delete: if kpiManager(schoolId) && (kpiOwner(schoolId) || existing().role != 'vice_principal');
       }
+
+      // Yêu cầu tham gia trường: giáo viên tự gửi (kể cả tài khoản đang chờ duyệt),
+      // ban giám hiệu duyệt hoặc từ chối. Gửi yêu cầu không cấp bất kỳ quyền nào.
+      match /requests/{requestUid} {
+        allow get: if isOwner(requestUid) || kpiManager(schoolId);
+        allow list: if kpiManager(schoolId);
+        allow create: if isOwner(requestUid) &&
+          exists(kpiSchoolPath(schoolId)) &&
+          exists(teacherPath(requestUid)) &&
+          incoming().keys().hasAll(['uid','name','email','team','createdAt']) &&
+          incoming().keys().hasOnly(['uid','name','email','team','note','createdAt']) &&
+          incoming().uid == requestUid &&
+          kpiNameSafe(incoming().name) &&
+          incoming().email == request.auth.token.get('email', '') &&
+          incoming().team is string && incoming().team.size() <= 120 &&
+          (!('note' in incoming()) || (incoming().note is string && incoming().note.size() <= 300)) &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isOwner(requestUid) || kpiManager(schoolId);
+      }
+
+      // Nhật ký phân quyền: chỉ ghi thêm, không sửa, không xóa.
+      match /auditLog/{logId} {
+        allow read: if kpiManager(schoolId);
+        allow create: if kpiManager(schoolId) &&
+          incoming().keys().hasAll(['action','actorUid','targetUid','detail','createdAt']) &&
+          incoming().keys().hasOnly(['action','actorUid','targetUid','detail','createdAt']) &&
+          incoming().actorUid == request.auth.uid &&
+          incoming().action is string && incoming().action.size() > 0 && incoming().action.size() <= 60 &&
+          incoming().targetUid is string && incoming().targetUid.size() <= 128 &&
+          incoming().detail is string && incoming().detail.size() <= 500 &&
+          incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+
       match /periods/{month} {
         allow read: if kpiCanAccess(schoolId);
-        allow create: if kpiOwner(schoolId) &&
+        allow create: if kpiManager(schoolId) &&
           month.matches('^20[0-9]{2}-(0[1-9]|1[0-2])$') &&
           incoming().keys().hasAll(['month','status','criteria','createdAt','updatedAt']) &&
           incoming().keys().hasOnly(['month','status','criteria','createdAt','updatedAt']) &&
           incoming().month == month && incoming().status == 'open' &&
           incoming().createdAt == request.time && incoming().updatedAt == request.time &&
           kpiCriteriaSafe(incoming().criteria) &&
-          incoming().criteria == get(kpiSchoolPath(schoolId)).data.criteria;
-        allow update: if kpiOwner(schoolId) &&
+          incoming().criteria == kpiSchoolData(schoolId).criteria;
+        allow update: if kpiManager(schoolId) &&
           incoming().diff(existing()).affectedKeys().hasOnly(['status','updatedAt']) &&
           incoming().month == existing().month &&
           incoming().criteria == existing().criteria &&
@@ -762,52 +975,17 @@ service cloud.firestore {
 
         match /entries/{employeeUid} {
           allow get: if (isOwner(employeeUid) && kpiCanAccess(schoolId)) ||
-            (kpiReviewer(schoolId) && (kpiOwner(schoolId) ||
-              existing().team == get(kpiMemberPath(schoolId, request.auth.uid)).data.team));
-          allow list: if kpiReviewer(schoolId) && (kpiOwner(schoolId) ||
-            existing().team == get(kpiMemberPath(schoolId, request.auth.uid)).data.team);
+            (kpiReviewer(schoolId) && kpiSeesTeam(schoolId, existing().team));
+          allow list: if kpiReviewer(schoolId) && kpiSeesTeam(schoolId, existing().team);
           allow create: if isOwner(employeeUid) && (kpiActiveMember(schoolId) || kpiOwner(schoolId)) &&
+            appAllowed(['kpi-manager']) &&
             kpiPeriodOpen(schoolId, month) &&
             kpiEntryShape(employeeUid, get(kpiPeriodPath(schoolId, month)).data.criteria) &&
             incoming().createdAt == request.time && incoming().updatedAt == request.time &&
             incoming().status in ['draft','submitted'] &&
             incoming().reviewScores == null && incoming().reviewTotal == null &&
             incoming().note == '' && incoming().reviewedBy == '' && incoming().approvedBy == '';
-          allow update: if kpiPeriodOpen(schoolId, month) &&
-            kpiEntryShape(employeeUid, get(kpiPeriodPath(schoolId, month)).data.criteria) &&
-            incoming().uid == existing().uid &&
-            incoming().name == existing().name &&
-            incoming().team == existing().team &&
-            incoming().createdAt == existing().createdAt &&
-            incoming().updatedAt == request.time &&
-            (
-              (isOwner(employeeUid) && (kpiActiveMember(schoolId) || kpiOwner(schoolId)) &&
-                existing().status in ['draft','returned'] &&
-                incoming().status in ['draft','submitted'] &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['selfScores','selfTotal','status','updatedAt',
-                  'reviewScores','reviewTotal','note','reviewedBy']) &&
-                (existing().status == 'returned' ?
-                  (incoming().reviewScores == null && incoming().reviewTotal == null &&
-                    incoming().note == '' && incoming().reviewedBy == '') :
-                  incoming().diff(existing()).affectedKeys().hasOnly(['selfScores','selfTotal','status','updatedAt'])))
-              ||
-              (kpiReviewer(schoolId) && !isOwner(employeeUid) &&
-                (kpiOwner(schoolId) || existing().team == get(kpiMemberPath(schoolId, request.auth.uid)).data.team) &&
-                existing().status in ['submitted','reviewed'] &&
-                (incoming().status != 'returned' || incoming().note.size() > 0) &&
-                incoming().status in ['reviewed','returned'] &&
-                incoming().reviewScores != null &&
-                incoming().reviewTotal == kpiTotal(incoming().reviewScores) &&
-                incoming().reviewedBy == request.auth.uid &&
-                incoming().diff(existing()).affectedKeys().hasOnly([
-                  'reviewScores','reviewTotal','note','reviewedBy','status','updatedAt'
-                ]))
-              ||
-              (kpiOwner(schoolId) && !isOwner(employeeUid) &&
-                existing().status == 'reviewed' && incoming().status == 'approved' &&
-                incoming().approvedBy == request.auth.uid &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['status','approvedBy','updatedAt']))
-            );
+          allow update: if kpiEntryUpdateAllowed(schoolId, month, employeeUid);
           allow delete: if false;
         }
       }

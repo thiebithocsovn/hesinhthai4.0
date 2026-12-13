@@ -1,0 +1,73 @@
+name: Deploy school tenant Firestore rules
+
+# Triển khai rules cho mô hình "Trường học" (hiệu trưởng khởi tạo trường, duyệt giáo viên,
+# phân quyền ứng dụng). Chạy khi workflow này thay đổi trên main hoặc chạy tay.
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/deploy-school-rules.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hesinhthai-production-firestore-rules
+  cancel-in-progress: false
+
+jobs:
+  deploy-school-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout verified source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Type-check and school access model
+        run: |
+          npm run lint
+          npm run test:school-access
+          npm run test:app-permissions
+
+      - name: Install Java for Firebase emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Verify rules (schools, KPI, exams, learning wall) in the emulator
+        run: >-
+          npx --yes firebase-tools@^15.17.0 emulators:exec --project demo-learning-wall
+          --config firebase.learning-wall.json --only firestore
+          "npm run test:school-rules && npm run test:kpi-rules && npm run test:exam-access-rules &&
+          npm run test:learning-wall-rules && node --import tsx scripts/test-exam-staff-rules.ts &&
+          node --import tsx scripts/test-exam-direct-enrollment-rules.ts"
+
+      - name: Deploy Firestore security rules to configured project/database
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/school-rules-credentials.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${FIREBASE_SERVICE_ACCOUNT_JSON:-}" ]]; then
+            echo "::error::Missing FIREBASE_SERVICE_ACCOUNT_JSON. No production database rules were changed."
+            exit 2
+          fi
+          umask 077
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          trap 'rm -f "$GOOGLE_APPLICATION_CREDENTIALS"' EXIT
+          npm run deploy:firestore
+          echo "Deployed verified school tenant Firestore rules to the project/database in firebase.json." >> "$GITHUB_STEP_SUMMARY"
