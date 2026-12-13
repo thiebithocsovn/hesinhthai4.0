@@ -131,6 +131,12 @@ try {
   await assertSucceeds(getDocs(collection(vice, 'kpiSchools', school, 'members')));
   await assertFails(getDocs(collection(leader, 'kpiSchools', school, 'requests')));
 
+  // Đăng nhập một lần: ban giám hiệu gắn trường cho thành viên cũ (chỉ trường schoolId).
+  await assertSucceeds(updateDoc(doc(vice, 'teachers', ids.leader), { schoolId: school }));
+  await assertSucceeds(updateDoc(doc(vice, 'teachers', ids.leader), { schoolId: school }));
+  await assertFails(updateDoc(doc(vice, 'teachers', ids.activeTeacher), { schoolId: school }));
+  await assertFails(updateDoc(doc(leader, 'teachers', ids.leader), { schoolId: 'THCS-KHAC' }));
+
   // Nhật ký phân quyền chỉ ghi thêm.
   const log = { action: 'approve', actorUid: ids.vice, targetUid: ids.newTeacher, detail: 'Duyệt vào tổ Toán', createdAt: serverTimestamp() };
   await assertSucceeds(setDoc(doc(vice, 'kpiSchools', school, 'auditLog', 'log-1'), log));

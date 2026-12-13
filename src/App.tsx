@@ -8,7 +8,6 @@ import { ECOSYSTEM_APPLICATIONS, ECOSYSTEM_DEPENDENCY_LABELS, LEARNING_WALL_URL,
 import { publishPlatformRegistrationMetrics } from './components/PlatformFooter';
 import FastLandingPage from './components/FastLandingPage';
 import EduPublicLanding from './components/EduPublicLanding';
-import KpiLoginFrame from './components/KpiLoginFrame';
 import { VIETNAM_PROVINCES, isVietnamProvince } from './lib/vietnamProvinces';
 import EduAgentDock from './components/EduAgentDock';
 import { resolveAgentContext, type AgentAppId } from './lib/eduAgentCore';
@@ -177,8 +176,9 @@ export default function App() {
     return onSnapshot(doc(db, 'teachers', signedInUid), profile => {
       if (profile.exists() && profile.id === signedInUid && profile.data().status === 'active') {
         // Quản trị viên đổi quyền ứng dụng -> áp dụng ngay, không cần đăng nhập lại.
-        const nextAllowed = JSON.stringify(profile.data().allowedApps ?? null);
-        setCurrentUser(previous => previous && previous !== 'admin' && previous.id === signedInUid && JSON.stringify(previous.allowedApps ?? null) !== nextAllowed
+        // Quyền ứng dụng hoặc trường quản lý thay đổi -> áp dụng ngay, không cần đăng nhập lại.
+        const nextAccess = JSON.stringify([profile.data().allowedApps ?? null, profile.data().schoolId ?? '']);
+        setCurrentUser(previous => previous && previous !== 'admin' && previous.id === signedInUid && JSON.stringify([previous.allowedApps ?? null, previous.schoolId ?? '']) !== nextAccess
           ? { id: profile.id, ...profile.data() } as Teacher
           : previous);
         return;
@@ -625,30 +625,6 @@ export default function App() {
     return <EduPublicLanding onTeacherLogin={() => navigateToAuth('login')} onTeacherRegister={() => navigateToAuth('register')} onStudentLogin={() => setCurrentView('student_exam')} />;
   }
 
-  if (currentView==='auth' && authMode==='login' && sessionStorage.getItem('edukpi.pending')==='1') {
-    const field='block w-full rounded-md border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-[#007ca6] focus:ring-2 focus:ring-[#007ca6]/15';
-    const validSchoolCode=()=>!kpiLoginCode.trim()||/^[A-Za-z0-9_-]{4,128}$/.test(kpiLoginCode.trim());
-    return <KpiLoginFrame subtitle="EduKPI AI · Quản lý đánh giá cấp trường" onBack={()=>{sessionStorage.removeItem('edukpi.pending');setKpiLoginCode('');setAuthMessage('');setCurrentView('landing');}}>
-      {authMessage&&<p role="status" className="mb-4 rounded-md bg-rose-50 p-3 text-sm text-rose-800">{authMessage}</p>}
-      <form className="space-y-3" onSubmit={e=>{if(!validSchoolCode()){e.preventDefault();setAuthMessage('Mã trường không hợp lệ.');return;}void handleLogin(e);}}>
-        <p className="text-xs font-bold uppercase text-slate-900">Tài khoản của bạn</p>
-        <label className="sr-only" htmlFor="kpi-login-id">Email hoặc tài khoản quản trị</label>
-        <div className="relative"><input id="kpi-login-id" name="loginId" autoComplete="username" required className={field+' pr-10'} placeholder="Email đăng nhập hoặc admin" value={loginIdentifier} onChange={e=>{setLoginIdentifier(e.target.value);setAuthMessage('');}}/><User className="pointer-events-none absolute right-3 top-3 h-4 w-4 text-[#007ca6]"/></div>
-        <label className="sr-only" htmlFor="kpi-login-password">Mật khẩu</label>
-        <div className="relative"><input id="kpi-login-password" name="password" type={showPassword?'text':'password'} required autoComplete="current-password" className={field+' pr-10'} placeholder="Mật khẩu"/><button type="button" onClick={()=>setShowPassword(v=>!v)} aria-label={showPassword?'Ẩn mật khẩu':'Hiện mật khẩu'} className="absolute right-3 top-3 text-[#007ca6]">{showPassword?<EyeOff size={17}/>:<Eye size={17}/>}</button></div>
-        <p className="pt-2 text-xs font-bold uppercase text-slate-900">Thông tin đơn vị</p>
-        <label htmlFor="kpi-login-code" className="block text-xs font-semibold text-slate-700">Mã trường</label>
-        <input id="kpi-login-code" value={kpiLoginCode} onChange={e=>setKpiLoginCode(e.target.value)} maxLength={128} spellCheck={false} autoComplete="off" className={field} placeholder="Nhập mã trường do nhà trường cấp"/>
-        <p className="text-xs leading-5 text-slate-500">Nếu chưa có mã, có thể nhập sau khi xác thực. Vai trò được kiểm tra ở bước tiếp theo.</p>
-        <button type="submit" disabled={authBusy} className="w-full rounded-md bg-[#a02555] px-4 py-3 text-sm font-semibold text-white hover:bg-[#832046] disabled:opacity-60">{authBusy?'Đang xác thực...':'Đăng nhập'}</button>
-        <button type="button" disabled={authBusy} onClick={()=>{if(!validSchoolCode()){setAuthMessage('Mã trường không hợp lệ.');return;}void handleGoogleSignIn();}} className="w-full rounded-md border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60">Đăng nhập bằng Google</button>
-        {googlePopupPending&&<button type="button" onClick={()=>googleAbort.current?.abort()} className="w-full py-2 text-sm text-[#007ca6]">Hủy đăng nhập Google</button>}
-      </form>
-      <div className="mt-4 flex flex-wrap justify-between gap-2 text-sm"><button type="button" onClick={()=>setAuthMode('register')} className="font-medium text-[#007ca6] hover:underline">Đăng ký tài khoản</button><button type="button" onClick={()=>setIsForgotPasswordModalOpen(true)} className="font-medium text-[#007ca6] hover:underline">Quên mật khẩu?</button></div>
-      {isForgotPasswordModalOpen&&<div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/50 p-4"><section role="dialog" aria-modal="true" aria-label="Quên mật khẩu" className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl"><h2 className="text-lg font-bold">Quên mật khẩu</h2><form className="mt-4 space-y-3" onSubmit={handleForgotPassword}><label className="block text-sm">Email đăng ký<input name="resetEmail" type="email" required className={field+' mt-1'}/></label><div className="flex justify-end gap-3"><button type="button" onClick={()=>setIsForgotPasswordModalOpen(false)} className="px-3 py-2 text-sm">Hủy</button><button type="submit" className="rounded-md bg-[#a02555] px-4 py-2 text-sm text-white">Gửi yêu cầu</button></div></form></section></div>}
-    </KpiLoginFrame>;
-  }
-
   if (currentView === 'auth' || (currentView === 'landing' && !currentUser)) {
     return (
       <>
@@ -662,6 +638,11 @@ export default function App() {
             {authMessage && (
               <div className="mb-5 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm leading-6 text-indigo-800" role="status">
                 {authMessage}
+              </div>
+            )}
+            {!authMessage && authMode === 'login' && sessionStorage.getItem('edukpi.pending') === '1' && (
+              <div className="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-800" role="status">
+                Đăng nhập một lần bằng tài khoản Edu AI: EduKPI sẽ tự mở đúng trường và đúng vai trò của bạn.
               </div>
             )}
 
