@@ -18,9 +18,12 @@ import { synchronizeTeacherBrowserSession } from './lib/teacherIsolation';
 import { AUTH_PROFILE_TIMEOUT_MS, AUTH_REQUEST_TIMEOUT_MS, describeAuthError, waitForAuthOperation } from './lib/authFlow';
 import { requestGoogleCredential } from './lib/googleAuth';
 import { canUseApp, rememberPendingApp, takePendingApp } from './lib/appPermissions';
+import { parseJoinCode, SCHOOL_CODE_PATTERN } from './lib/schoolAccess';
+import { sendJoinRequest } from './lib/schoolService';
 
 const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
 const KpiManager = lazy(() => import('./components/KpiManager'));
+const PendingAccountScreen = lazy(() => import('./components/PendingAccountScreen'));
 const ExamManager = lazy(() => import('./components/ExamManager'));
 const AIChatbot = lazy(() => import('./components/AIChatbot'));
 const HeadShakeGame = lazy(() => import('./components/HeadShakeGame'));
@@ -73,6 +76,13 @@ async function hasAdministratorAccess(user: FirebaseUser): Promise<boolean> {
   }
 }
 
+/** Tài khoản đã đăng ký nhưng chưa kích hoạt: giữ phiên để gửi yêu cầu vào trường. */
+class PendingAccountError extends Error {
+  constructor(public readonly teacher: Teacher) {
+    super('Tài khoản đang chờ nhà trường duyệt.');
+  }
+}
+
 export default function App() {
   const requestedApplication = readRequestedApplication(window.location.search);
   const [currentView, setCurrentView] = useState<'landing' | 'auth' | 'admin' | 'student_exam' | 'kpi-manager' | 'chatbot' | 'head-shake-game' | 'lucky-draw' | 'lucky-draw-cards' | 'drag-drop-game' | 'secret-box' | 'gesture-class' | 'question-studio' | 'excel-merger' | 'pdf-merger'>(() => {
@@ -104,6 +114,9 @@ export default function App() {
   const [showPassword, setShowPassword] = useState(false);
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [kpiLoginCode,setKpiLoginCode]=useState('');
+  // Link mời ?join=MÃ_TRƯỜNG: đăng ký / đăng nhập rồi gửi yêu cầu vào đúng trường.
+  const [joinCode,setJoinCode]=useState<string|null>(() => parseJoinCode(window.location.search));
+  const [pendingProfile,setPendingProfile]=useState<Teacher|null>(null);
 
   useEffect(() => {
     let revision = 0;
@@ -118,6 +131,7 @@ export default function App() {
 
       if (!firebaseUser) {
         setCurrentUser(null);
+        setPendingProfile(null);
         setTeachers([]);
         setAuthReady(true);
         return;
@@ -139,8 +153,10 @@ export default function App() {
         if (!isCurrent()) return;
         if (profile.exists() && profile.data().status === 'active') {
           setCurrentUser({ id: profile.id, ...profile.data() } as Teacher);
+          setPendingProfile(null);
         } else {
           setCurrentUser(null);
+          setPendingProfile(profile.exists() ? { id: profile.id, ...profile.data() } as Teacher : null);
         }
       } catch (error) {
         if (!isCurrent()) return;
@@ -217,6 +233,42 @@ export default function App() {
     }
   }, [authReady, currentView, currentUser]);
 
+  // Tài khoản chờ duyệt: khi ban giám hiệu duyệt (status -> active) thì vào thẳng hệ sinh thái.
+  useEffect(() => {
+    if (!pendingProfile || !auth.currentUser || pendingProfile.id !== auth.currentUser.uid) return;
+    const signedInUid = auth.currentUser.uid;
+    return onSnapshot(doc(db, 'teachers', signedInUid), profile => {
+      if (auth.currentUser?.uid !== signedInUid) return;
+      if (profile.exists() && profile.data().status === 'active') {
+        setPendingProfile(null);
+        setCurrentUser({ id: profile.id, ...profile.data() } as Teacher);
+        setCurrentView('landing');
+      }
+    }, () => undefined);
+  }, [pendingProfile?.id]);
+
+  // Link mời: tài khoản đang hoạt động mở thẳng EduKPI của trường; khách được đưa tới form đăng ký.
+  useEffect(() => {
+    if (!authReady || !joinCode) return;
+    if (currentUser && auth.currentUser) {
+      setKpiLoginCode(joinCode);
+      setJoinCode(null);
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('join');
+        url.searchParams.delete('school');
+        window.history.replaceState(null, '', url.toString());
+      } catch { /* history unavailable */ }
+      setCurrentView('kpi-manager');
+      return;
+    }
+    if (!currentUser && !pendingProfile && currentView !== 'auth' && currentView !== 'student_exam') {
+      setAuthMode('register');
+      setCurrentView('auth');
+      setAuthMessage('Bạn được mời tham gia trường ' + joinCode + '. Đăng ký tài khoản (mã trường đã điền sẵn) hoặc đăng nhập nếu đã có tài khoản.');
+    }
+  }, [authReady, joinCode, currentUser, pendingProfile]);
+
   const navigateToAuth = (mode: 'login' | 'register') => {
     setAuthMode(mode);
     setCurrentView('auth');
@@ -240,7 +292,7 @@ export default function App() {
     }
     const teacher = { id: profile.id, ...profile.data() } as Teacher;
     if (teacher.status !== 'active') {
-      throw new Error('Tài khoản giáo viên đang chờ quản trị viên phê duyệt hoặc đã bị khóa.');
+      throw new PendingAccountError(teacher);
     }
     return teacher;
   };
@@ -277,6 +329,13 @@ export default function App() {
       setCurrentView(pendingKpi ? 'kpi-manager' : requestedApplication === 'plicker' ? 'admin' : 'landing');
       if (!pendingKpi && requestedApplication !== 'plicker') openPendingApplication(verifiedUser);
     } catch (error) {
+      if (error instanceof PendingAccountError && auth.currentUser?.uid === signedInUid) {
+        sessionStorage.removeItem('edukpi.pending');
+        setPendingProfile(error.teacher);
+        setAuthMessage('');
+        setCurrentView('landing');
+        return;
+      }
       if (signedInUid && auth.currentUser?.uid === signedInUid) await signOut(auth).catch(() => undefined);
       setAuthMessage(describeAuthError(error));
     } finally {
@@ -307,6 +366,13 @@ export default function App() {
       setCurrentView(pendingKpi ? 'kpi-manager' : destination === 'admin' && requestedApplication !== 'plicker' ? 'landing' : destination);
       if (!pendingKpi && requestedApplication !== 'plicker') openPendingApplication(verifiedUser);
     } catch (error) {
+      if (error instanceof PendingAccountError && auth.currentUser?.uid === signedInUid) {
+        sessionStorage.removeItem('edukpi.pending');
+        setPendingProfile(error.teacher);
+        setAuthMessage('');
+        setCurrentView('landing');
+        return;
+      }
       if (signedInUid && auth.currentUser?.uid === signedInUid) await signOut(auth).catch(() => undefined);
       setAuthMessage(describeAuthError(error));
     } finally {
@@ -339,10 +405,25 @@ export default function App() {
         status: 'inactive',
       };
       await setDoc(doc(db, 'teachers', credential.user.uid), newTeacher);
+      const requestedSchool = String(formData.get('joinCode') || '').trim();
+      let joinedSchool = '';
+      if (SCHOOL_CODE_PATTERN.test(requestedSchool)) {
+        try {
+          await sendJoinRequest(db, requestedSchool, { uid: credential.user.uid, name: newTeacher.name, email, team: '' });
+          joinedSchool = requestedSchool;
+          setJoinCode(null);
+        } catch {
+          joinedSchool = '';
+        }
+      }
       await sendEmailVerification(credential.user).catch(() => undefined);
       await signOut(auth);
       setAuthMode('login');
-      setAuthMessage('Đăng ký thành công. Hãy xác minh email và chờ quản trị viên phê duyệt tài khoản.');
+      setAuthMessage(joinedSchool
+        ? 'Đăng ký thành công và đã gửi yêu cầu vào trường ' + joinedSchool + '. Khi ban giám hiệu duyệt, đăng nhập là dùng được ngay.'
+        : requestedSchool
+          ? 'Đăng ký thành công nhưng chưa gửi được yêu cầu vào trường "' + requestedSchool + '" (mã chưa đúng). Hãy đăng nhập để gửi lại.'
+          : 'Đăng ký thành công. Hãy đăng nhập để gửi yêu cầu vào trường của bạn (hoặc khởi tạo trường nếu bạn là hiệu trưởng).');
     } catch (error) {
       setAuthMessage(describeAuthError(error));
     } finally {
@@ -417,6 +498,17 @@ export default function App() {
     launchApplication(id);
   };
   const renderCurrentView = () => {
+  if (!currentUser && pendingProfile && auth.currentUser && pendingProfile.id === auth.currentUser.uid && currentView !== 'student_exam') {
+    return <PendingAccountScreen uid={pendingProfile.id} name={pendingProfile.name} email={pendingProfile.email || auth.currentUser.email || ''} joinCode={joinCode}
+      onSignOut={() => {
+        void signOut(auth).then(() => {
+          setPendingProfile(null);
+          setAuthMode('login');
+          setCurrentView('landing');
+          synchronizeTeacherBrowserSession(sessionStorage, null);
+        }).catch(error => setAuthMessage(describeAuthError(error)));
+      }} />;
+  }
   if (PROTECTED_APPLICATION_VIEWS.has(currentView)) {
     if (!authReady || !currentUser || !auth.currentUser) {
       return <div className="flex min-h-screen items-center justify-center bg-slate-50 text-slate-600">Đang xác minh phiên đăng nhập...</div>;
@@ -621,6 +713,13 @@ export default function App() {
                     <BookOpen className="h-5 w-5 text-slate-400" />
                   </div>
                   <input name="school" type="text" required className="block w-full pl-10 pr-3 py-2.5 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all text-sm" placeholder="Đơn vị công tác" />
+                </div>
+
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                    <Key className="h-5 w-5 text-slate-400" />
+                  </div>
+                  <input name="joinCode" type="text" defaultValue={joinCode || ''} maxLength={128} autoComplete="off" spellCheck={false} aria-label="Mã trường" className="block w-full pl-10 pr-3 py-2.5 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all text-sm font-mono" placeholder="Mã trường (nếu nhà trường đã gửi)" />
                 </div>
 
                 <div className="relative">
