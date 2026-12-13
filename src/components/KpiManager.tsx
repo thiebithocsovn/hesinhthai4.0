@@ -107,12 +107,14 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
 
   useEffect(()=>{
     if(!uid) return;
+    // Đăng nhập một lần: mở thẳng trường của tài khoản (link mời > trường quản lý > trường đã vào gần nhất).
     let code:string|null=initialSchoolCode?.trim()||null;
+    if(!code&&currentUser!=='admin'&&currentUser.schoolId)code=currentUser.schoolId;
     if(!code){try{code=localStorage.getItem('edukpi.school.'+uid)||sessionStorage.getItem('edukpi.school.'+uid);}catch{code=sessionStorage.getItem('edukpi.school.'+uid);}}
     if(code && /^[A-Za-z0-9_-]{4,128}$/.test(code)) {
       setConnecting(true);setMemberResolved(false);setSchoolCode(code);setLookupCode(code);
     }
-  },[uid,initialSchoolCode]);
+  },[uid,initialSchoolCode,currentUser==='admin'?'':currentUser.schoolId]);
 
   useEffect(()=>{
     setSchool(null);setMember(null);setMembers([]);setPeriod(null);setMemberResolved(false);setReviewTarget(null);
@@ -183,6 +185,15 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
       err=>fail(err));
   },[workspaceReady,isReviewer,isOwner,member?.team,schoolCode]);
 
+  // Thành viên cũ chưa được gắn trường: ban giám hiệu mở EduKPI là tự gắn (mỗi thiết bị một lần),
+  // để giáo viên, nhân viên đăng nhập Edu AI một lần là vào thẳng trường, không phải nhập mã.
+  useEffect(()=>{
+    if(!workspaceReady||!isOwner||!schoolCode||!school||!members.length)return;
+    const key='edukpi.backfill.'+schoolCode+'.'+members.length;
+    try{if(localStorage.getItem(key))return;localStorage.setItem(key,'1');}catch{return;}
+    const targets=[school.ownerUid,...members.filter(m=>m.status==='active').map(m=>m.uid)];
+    void Promise.allSettled([...new Set(targets)].map(target=>updateDoc(doc(db,'teachers',target),{schoolId:schoolCode})));
+  },[workspaceReady,isOwner,schoolCode,school,members]);
   function changeRole(){
     setReviewTarget(null);setView('overview');
   }
@@ -207,6 +218,8 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
       // This write must be a new document, never an overwrite or merge of an existing school.
       try {
         await createSchoolDoc(db,code,schoolName,uid);
+        // Gắn trường vào tài khoản để lần sau mở EduKPI là vào thẳng, không phải nhập mã.
+        if(currentUser!=='admin'&&!currentUser.schoolId)await updateDoc(doc(db,'teachers',uid),{schoolId:code}).catch(()=>undefined);
       } catch(err) {
         if((err as {code?:string})?.code==='permission-denied')throw new Error('Không thể tạo trường: mã có thể đã được sử dụng hoặc tài khoản chưa có quyền. Hãy thử vào trường bằng mã đã có hoặc liên hệ quản trị.');
         throw err;
@@ -251,8 +264,10 @@ export default function KpiManager({ currentUser, onBack, initialSchoolCode, tea
       await setDoc(doc(db,'kpiSchools',schoolCode,'members',newUid),{
         uid:newUid,name,team,role:roleToAdd,status:'active',
       });
+      // Gắn trường vào tài khoản (nếu chưa thuộc trường nào) để thành viên đăng nhập một lần là vào thẳng.
+      await updateDoc(doc(db,'teachers',newUid),{schoolId:schoolCode}).catch(()=>undefined);
       setUidToAdd('');setNameToAdd('');setTeamToAdd('');
-      success('Đã phân quyền. Thành viên nhập mã trường để bắt đầu chấm KPI.');
+      success('Đã phân quyền. Thành viên chỉ cần đăng nhập Edu AI là vào thẳng EduKPI của trường.');
     });
   }
   async function submitScores(status:'draft'|'submitted') {

@@ -34,6 +34,19 @@ Vai trò được hệ thống **tự nhận diện**. Người dùng không cò
 
    Giáo viên đang mở màn hình chờ sẽ vào thẳng hệ sinh thái.
 
+## Đăng nhập một lần
+
+- Mọi vai trò (hiệu trưởng, phó hiệu trưởng, tổ trưởng, giáo viên, nhân viên) chỉ đăng nhập **một lần** ở cổng Edu AI. Không còn form đăng nhập riêng của EduKPI.
+- Mở EduKPI là vào thẳng trường. Trường được chọn theo thứ tự ưu tiên:
+  1. link mời;
+  2. `teachers/{uid}.schoolId`;
+  3. trường đã vào gần nhất trên thiết bị.
+- Tài khoản được gắn `schoolId` khi:
+  - được duyệt vào trường;
+  - được thêm trực tiếp làm thành viên;
+  - tự khởi tạo trường.
+- Thành viên cũ chưa có `schoolId` được gắn tự động khi ban giám hiệu mở EduKPI. Mỗi thiết bị làm một lần.
+
 ## Phân quyền ứng dụng
 
 ```
